@@ -166,6 +166,19 @@ func (t *Transformer) TransformRecord(item types.SourceItem) (*corev1.Record, er
 
 		return record, nil
 
+	case types.SourceKindAICatalog:
+		record, err := t.convertAICatalogToOASF(item.Catalog)
+		if err != nil {
+			nv := item.NameVersion()
+			if nv == "" {
+				nv = unknownNameVersion
+			}
+
+			return nil, fmt.Errorf("failed to convert AI Catalog %s to OASF: %w", nv, err)
+		}
+
+		return record, nil
+
 	case types.SourceKindOASF:
 		if item.OASF == nil {
 			return nil, fmt.Errorf("OASF source item missing record struct")

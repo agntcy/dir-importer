@@ -1,0 +1,137 @@
+// Copyright AGNTCY Contributors (https://github.com/agntcy)
+// SPDX-License-Identifier: Apache-2.0
+
+package transformer
+
+import (
+	"crypto/sha256"
+	"encoding/hex"
+	"testing"
+	"time"
+
+	"github.com/agntcy/dir-importer/types"
+	catalogv1 "github.com/agntcy/dir/api/catalog/v1"
+	corev1 "github.com/agntcy/dir/api/core/v1"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+	"google.golang.org/protobuf/encoding/protojson"
+	"google.golang.org/protobuf/types/known/structpb"
+)
+
+func TestConvertAICatalogToOASF_EmbedsDocument(t *testing.T) {
+	t.Parallel()
+
+	raw := `{
+		"specVersion": "1.0",
+		"host": {"displayName": "Example", "identifier": "https://example.com"},
+		"entries": [
+			{
+				"identifier": "urn:example:agent",
+				"displayName": "Agent",
+				"type": "application/a2a-agent-card+json",
+				"url": "https://example.com/card.json"
+			},
+			{
+				"identifier": "urn:example:mcp",
+				"displayName": "MCP",
+				"type": "application/mcp-server-card+json",
+				"data": {"name": "mcp"}
+			}
+		]
+	}`
+	doc := catalogDocument(t, raw)
+
+	record, err := NewTransformer(false, []string{"Ada"}, "1.0.0").convertAICatalogToOASF(doc)
+	require.NoError(t, err)
+
+	decoded, err := record.Decode()
+	require.NoError(t, err)
+	assert.Equal(t, "Example", decoded.GetName())
+	assert.Equal(t, defaultCatalogVersion, decoded.GetVersion())
+	assert.Equal(t, "1.0.0", decoded.GetSchemaVersion())
+	assert.Equal(t, []string{"Ada"}, decoded.GetAuthors())
+	assert.Equal(t, "AI Catalog published by Example", decoded.GetDescription())
+	_, err = time.Parse(time.RFC3339, decoded.GetCreatedAt())
+	require.NoError(t, err)
+
+	require.Len(t, decoded.GetModules(), 1)
+	module := decoded.GetModules()[0]
+	assert.Equal(t, aiCatalogModuleName, module.GetName())
+	assert.Equal(t, "1.0", module.GetData()["spec_version"])
+	assert.Equal(t, catalogv1.CatalogMediaType, module.GetArtifactMediaType())
+
+	artifact := moduleArtifact(t, record)
+	payload, err := protojson.Marshal(doc)
+	require.NoError(t, err)
+
+	sum := sha256.Sum256(payload)
+	assert.Equal(t, "sha256:"+hex.EncodeToString(sum[:]), artifact.GetFields()["digest"].GetStringValue())
+	assert.Equal(t, len(payload), int(artifact.GetFields()["size"].GetNumberValue()))
+
+	document := artifact.GetFields()["json"].GetStructValue()
+	require.NotNil(t, document)
+	assert.Equal(t, "1.0", document.GetFields()["specVersion"].GetStringValue())
+	entries := document.GetFields()["entries"].GetListValue().GetValues()
+	require.Len(t, entries, 2)
+	assert.Equal(t, "https://example.com/card.json", entries[0].GetStructValue().GetFields()["url"].GetStringValue())
+	assert.Equal(t, "mcp", entries[1].GetStructValue().GetFields()["data"].GetStructValue().GetFields()["name"].GetStringValue())
+}
+
+func TestConvertAICatalogToOASF_UsesHostIdentifier(t *testing.T) {
+	t.Parallel()
+
+	doc := catalogDocument(t, `{
+		"specVersion": "1.2",
+		"host": {"displayName": "", "identifier": "https://example.com"}
+	}`)
+
+	record, err := NewTransformer(false, nil, "1.0.0").convertAICatalogToOASF(doc)
+	require.NoError(t, err)
+
+	decoded, err := record.Decode()
+	require.NoError(t, err)
+	assert.Equal(t, "https://example.com", decoded.GetName())
+	assert.Equal(t, []string{defaultCatalogAuthor}, decoded.GetAuthors())
+	assert.Equal(t, "1.2", decoded.GetModules()[0].GetData()["spec_version"])
+}
+
+func TestConvertAICatalogToOASF_RequiresHost(t *testing.T) {
+	t.Parallel()
+
+	doc := catalogDocument(t, `{"specVersion": "1.0", "entries": []}`)
+
+	_, err := NewTransformer(false, nil, "1.0.0").convertAICatalogToOASF(doc)
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "no host")
+}
+
+func TestAICatalogSourceItemNameVersion(t *testing.T) {
+	t.Parallel()
+
+	doc := catalogDocument(t, `{
+		"specVersion": "1.0",
+		"host": {"displayName": "Example"}
+	}`)
+	assert.Equal(t, "Example@"+defaultCatalogVersion, types.AICatalogSourceItem(doc).NameVersion())
+}
+
+func catalogDocument(t *testing.T, raw string) *catalogv1.AICatalog {
+	t.Helper()
+
+	var doc catalogv1.AICatalog
+	require.NoError(t, protojson.Unmarshal([]byte(raw), &doc))
+
+	return &doc
+}
+
+func moduleArtifact(t *testing.T, record *corev1.Record) *structpb.Struct {
+	t.Helper()
+
+	modules := record.GetData().GetFields()["modules"].GetListValue().GetValues()
+	require.Len(t, modules, 1)
+
+	artifact := modules[0].GetStructValue().GetFields()["artifact"].GetStructValue()
+	require.NotNil(t, artifact)
+
+	return artifact
+}
