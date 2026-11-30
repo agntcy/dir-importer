@@ -27,19 +27,20 @@ const (
 	moduleA2ACurrent     = "integration/a2a"
 	moduleA2ALegacy      = "runtime/a2a"
 	moduleAgentSkillName = "core/language_model/agentskills"
+	moduleAICatalogName  = "integration/ai_catalog"
 )
 
 // modulesByImportType maps each import type to the module names that scope
 // the per-item duplicate lookup.
 //
-// config.ImportTypeOASF has no entry by design: OASF has no notion of a
-// required module, so findCandidates skips module scoping for it instead of
-// requiring one of the known modules.
+// config.ImportTypeOASF has no entry by design. OASF has no required module,
+// so findCandidates skips module scoping for it and relies on the content hash.
 var modulesByImportType = map[config.ImportType][]string{
 	config.ImportTypeMCPRegistry: {moduleMCPCurrent, moduleMCPLegacy},
 	config.ImportTypeMCP:         {moduleMCPCurrent, moduleMCPLegacy},
 	config.ImportTypeA2A:         {moduleA2ACurrent, moduleA2ALegacy},
 	config.ImportTypeAgentSkill:  {moduleAgentSkillName},
+	config.ImportTypeAICatalog:   {moduleAICatalogName},
 }
 
 // RecordTransformer converts a fetched source item into its OASF record

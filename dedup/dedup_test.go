@@ -127,7 +127,7 @@ func recordWithDescription(name, version, description string) *corev1.Record {
 
 // testTransform stands in for (*transformer.Transformer).TransformRecord in
 // these tests. It builds record data directly from the source item's own
-// fields (name, version, and - for MCP - description) so tests can control
+// fields (name, version, and description for MCP) so tests can control
 // hashed content independently of name@version, without depending on the
 // real OASF translator.
 func testTransform(item types.SourceItem) (*corev1.Record, error) {
@@ -142,6 +142,12 @@ func testTransform(item types.SourceItem) (*corev1.Record, error) {
 		// Already OASF, so the stand-in passes it through the way the real
 		// transformer does. Added when #62 introduced this kind.
 		return &corev1.Record{Data: item.OASF}, nil
+	case types.SourceKindAICatalog:
+		if item.Catalog == nil {
+			return nil, errors.New("testTransform: AI Catalog source item missing document")
+		}
+
+		return recordWithDescription(item.Catalog.GetHost().GetDisplayName(), "v1.0.0", ""), nil
 	default:
 		return nil, fmt.Errorf("testTransform: unsupported source kind: %v", item.Kind)
 	}
@@ -474,6 +480,19 @@ func TestModulesByImportType_OASFTypeHasNoEntry(t *testing.T) {
 
 	if _, ok := modulesByImportType[config.ImportTypeOASF]; ok {
 		t.Error("ImportTypeOASF should have no entry in modulesByImportType (relies on findCandidates skipping the module filter)")
+	}
+}
+
+func TestModulesByImportType_AICatalogType(t *testing.T) {
+	t.Parallel()
+
+	modules, ok := modulesByImportType[config.ImportTypeAICatalog]
+	if !ok {
+		t.Fatal("ImportTypeAICatalog has no entry in modulesByImportType")
+	}
+
+	if len(modules) != 1 || modules[0] != moduleAICatalogName {
+		t.Errorf("ImportTypeAICatalog modules = %v, want [%s]", modules, moduleAICatalogName)
 	}
 }
 
