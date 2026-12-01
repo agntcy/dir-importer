@@ -51,6 +51,23 @@ func TestAICatalogFileFetcher_EmitsOneDocument(t *testing.T) {
 	assert.Equal(t, "https://example.invalid/card.json", items[0].Catalog.GetEntries()[1].GetUrl())
 }
 
+func TestAICatalogFileFetcher_NamesAHostlessCatalogAfterItsFile(t *testing.T) {
+	t.Parallel()
+
+	dir := t.TempDir()
+	path := filepath.Join(dir, "clairvoyance.fyi.json")
+	require.NoError(t, os.WriteFile(path, []byte(`{"specVersion":"1.0","entries":[]}`), 0o600))
+
+	fetch, err := NewAICatalogFileFetcher(path)
+	require.NoError(t, err)
+
+	items, errs := collectCatalog(t, fetch)
+	require.Empty(t, errs)
+	require.Len(t, items, 1)
+	assert.Nil(t, items[0].Catalog.GetHost())
+	assert.Equal(t, "clairvoyance.fyi", items[0].FallbackName)
+}
+
 func TestAICatalogFileFetcher_DirectoryEmitsOneItemPerFile(t *testing.T) {
 	t.Parallel()
 
@@ -94,6 +111,25 @@ func TestDecodeCatalog_RejectsMissingSpec(t *testing.T) {
 	_, err := decodeCatalog([]byte(`{"host":{"displayName":"a"},"entries":[]}`))
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "missing spec version")
+}
+
+func TestDecodeCatalog_IgnoresUnknownEntryFields(t *testing.T) {
+	t.Parallel()
+
+	doc, err := decodeCatalog([]byte(`{
+		"specVersion": "1.0",
+		"host": {"displayName": "a"},
+		"entries": [{
+			"identifier": "urn:example:a",
+			"type": "application/mcp-server-card+json",
+			"url": "https://example.invalid/a",
+			"digest": "sha256:ab",
+			"representativeQueries": ["q"]
+		}]
+	}`))
+	require.NoError(t, err)
+	require.Len(t, doc.GetEntries(), 1)
+	assert.Equal(t, "urn:example:a", doc.GetEntries()[0].GetIdentifier())
 }
 
 func TestDecodeCatalog_AllowsEmptyEntries(t *testing.T) {

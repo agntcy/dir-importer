@@ -8,6 +8,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"path/filepath"
 	"strings"
 
 	"github.com/agntcy/dir-importer/types"
@@ -85,10 +86,13 @@ func emitCatalogFile(
 		return ctx.Err() != nil
 	}
 
+	item := types.AICatalogSourceItem(doc)
+	item.FallbackName = strings.TrimSuffix(filepath.Base(name), filepath.Ext(name))
+
 	select {
 	case <-ctx.Done():
 		return true
-	case outputCh <- types.AICatalogSourceItem(doc):
+	case outputCh <- item:
 	}
 
 	return false
@@ -105,7 +109,10 @@ func decodeCatalog(raw []byte) (*catalogv1.AICatalog, error) {
 	}
 
 	var doc catalogv1.AICatalog
-	if err := protojson.Unmarshal(raw, &doc); err != nil {
+	// Published catalogs carry entry fields this proto does not know yet,
+	// such as digest and representativeQueries. Ignoring them keeps the
+	// import moving; the stored document contains only the known fields.
+	if err := (protojson.UnmarshalOptions{DiscardUnknown: true}).Unmarshal(raw, &doc); err != nil {
 		return nil, fmt.Errorf("decode AI Catalog: %w", err)
 	}
 
