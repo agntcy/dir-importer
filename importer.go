@@ -127,12 +127,15 @@ func (i *Importer) Run(ctx context.Context) *types.ImportResult {
 	// Stage 1: Fetch records
 	fetchedCh, fetchErrCh := i.fetcher.Fetch(ctx)
 
+	// Assign each fetched item its input index before any stage can drop or reorder it.
+	indexedCh := indexSources(ctx, fetchedCh)
+
 	// Stage 2: Filter duplicates (optional - only if duplicate checker is available)
 	var filteredCh <-chan types.SourceItem
 	if !i.cfg.Force {
-		filteredCh = i.dedup.FilterDuplicates(ctx, fetchedCh, result)
+		filteredCh = i.dedup.FilterDuplicates(ctx, indexedCh, result)
 	} else {
-		filteredCh = fetchedCh
+		filteredCh = indexedCh
 	}
 
 	// Stage 3: Transform records (non-duplicates)
@@ -142,7 +145,7 @@ func (i *Importer) Run(ctx context.Context) *types.ImportResult {
 	enrichedCh, enrichErrCh := i.enricher.Enrich(ctx, transformedCh, result)
 
 	// Stage 5: Push records
-	refCh, pushErrCh := i.pusher.Push(ctx, enrichedCh)
+	refCh, pushErrCh := i.pusher.Push(ctx, enrichedCh, result)
 
 	// Collect errors from all stages
 	var wg sync.WaitGroup
@@ -187,22 +190,12 @@ func (i *Importer) Run(ctx context.Context) *types.ImportResult {
 		}
 	}()
 
-	// Track successful pushes
+	// Drain push refs. The pusher records imported rows itself; this only
+	// keeps the unbuffered ref channel from blocking the push stage.
 	go func() {
 		defer wg.Done()
 
-		for ref := range refCh {
-			if ref != nil && ref.GetCid() != "" {
-				// Valid CID - record successfully imported
-				result.Mu.Lock()
-				result.ImportedCount++
-				result.ImportedCIDs = append(result.ImportedCIDs, ref.GetCid())
-				result.Records = append(result.Records, types.ImportRecord{
-					CID:          ref.GetCid(),
-					ImportStatus: types.ImportStatusImported,
-				})
-				result.Mu.Unlock()
-			}
+		for range refCh {
 		}
 	}()
 
@@ -222,15 +215,7 @@ func (i *Importer) Run(ctx context.Context) *types.ImportResult {
 
 	wg.Wait()
 
-	return &types.ImportResult{
-		TotalRecords:  result.TotalRecords,
-		ImportedCount: result.ImportedCount,
-		SkippedCount:  result.SkippedCount,
-		FailedCount:   result.FailedCount,
-		Errors:        result.Errors,
-		ImportedCIDs:  result.ImportedCIDs,
-		Records:       result.Records,
-	}
+	return finishResult(result, "")
 }
 
 func (i *Importer) DryRun(ctx context.Context) *types.ImportResult {
@@ -244,12 +229,15 @@ func (i *Importer) DryRun(ctx context.Context) *types.ImportResult {
 	// Stage 1: Fetch records
 	fetchedCh, fetchErrCh := i.fetcher.Fetch(ctx)
 
+	// Assign each fetched item its input index before any stage can drop or reorder it.
+	indexedCh := indexSources(ctx, fetchedCh)
+
 	// Stage 2: Filter duplicates (optional - provides accurate preview)
 	var filteredCh <-chan types.SourceItem
 	if !i.cfg.Force {
-		filteredCh = i.dedup.FilterDuplicates(ctx, fetchedCh, result)
+		filteredCh = i.dedup.FilterDuplicates(ctx, indexedCh, result)
 	} else {
-		filteredCh = fetchedCh
+		filteredCh = indexedCh
 	}
 
 	// Stage 3: Transform records
@@ -310,7 +298,7 @@ func (i *Importer) DryRun(ctx context.Context) *types.ImportResult {
 			}
 		}()
 
-		if err := writeRecords(outputDir, enrichedCh); err != nil {
+		if err := writeRecords(outputDir, enrichedCh, result); err != nil {
 			result.Mu.Lock()
 			result.Errors = append(result.Errors, fmt.Errorf("failed to write records: %w", err))
 			result.Mu.Unlock()
@@ -319,6 +307,56 @@ func (i *Importer) DryRun(ctx context.Context) *types.ImportResult {
 
 	wg.Wait()
 
+	return finishResult(result, outputDir)
+}
+
+// indexSources stamps each fetched item with its position in the input.
+// Index 0 is the first item the fetcher emitted.
+func indexSources(ctx context.Context, in <-chan types.SourceItem) <-chan types.SourceItem {
+	out := make(chan types.SourceItem)
+
+	go func() {
+		defer close(out)
+
+		index := 0
+
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case src, ok := <-in:
+				if !ok {
+					return
+				}
+
+				src.Index = index
+				index++
+
+				select {
+				case out <- src:
+				case <-ctx.Done():
+					return
+				}
+			}
+		}
+	}()
+
+	return out
+}
+
+// finishResult copies pipeline counters into the public result and orders
+// rows by input index. ImportedCIDs follows that same order.
+func finishResult(result *types.Result, outputDir string) *types.ImportResult {
+	records := result.Outcomes()
+
+	var cids []string
+
+	for _, rec := range records {
+		if rec.ImportStatus == types.ImportStatusImported && rec.CID != "" {
+			cids = append(cids, rec.CID)
+		}
+	}
+
 	return &types.ImportResult{
 		TotalRecords:  result.TotalRecords,
 		ImportedCount: result.ImportedCount,
@@ -326,17 +364,19 @@ func (i *Importer) DryRun(ctx context.Context) *types.ImportResult {
 		FailedCount:   result.FailedCount,
 		Errors:        result.Errors,
 		OutputDir:     outputDir,
-		ImportedCIDs:  result.ImportedCIDs,
-		Records:       result.Records,
+		ImportedCIDs:  cids,
+		Records:       records,
 	}
 }
 
 // writeRecords writes one JSON file per record into outputDir, named by the
-// record's CID (`<cid>.record.json`).
-func writeRecords(outputDir string, recordsCh <-chan *corev1.Record) error {
+// record's CID (`<cid>.record.json`). Each written record is stored on result
+// as a preview row at its input index.
+func writeRecords(outputDir string, recordsCh <-chan types.StagedRecord, result *types.Result) error {
 	if err := os.MkdirAll(outputDir, 0o750); err != nil { //nolint:mnd
-		// Drain to avoid blocking upstream stages.
-		for range recordsCh {
+		// Drain to avoid blocking upstream stages, and keep each input's row.
+		for staged := range recordsCh {
+			noteFailure(result, staged.Index, err)
 		}
 
 		return fmt.Errorf("failed to create output directory %q: %w", outputDir, err)
@@ -344,14 +384,20 @@ func writeRecords(outputDir string, recordsCh <-chan *corev1.Record) error {
 
 	var writeErrs []error
 
-	for record := range recordsCh {
-		if record == nil {
+	for staged := range recordsCh {
+		if staged.Record == nil {
 			continue
 		}
 
-		if err := writeRecord(outputDir, record); err != nil {
+		cid, err := writeRecord(outputDir, staged.Record)
+		if err != nil {
+			noteFailure(result, staged.Index, err)
 			writeErrs = append(writeErrs, err)
+
+			continue
 		}
+
+		notePreview(result, staged.Index, cid)
 	}
 
 	if len(writeErrs) > 0 {
@@ -361,18 +407,42 @@ func writeRecords(outputDir string, recordsCh <-chan *corev1.Record) error {
 	return nil
 }
 
-func writeRecord(outputDir string, record *corev1.Record) error {
+func noteFailure(result *types.Result, index int, err error) {
+	if result == nil {
+		return
+	}
+
+	result.Mu.Lock()
+	result.FailedCount++
+	result.Mu.Unlock()
+
+	result.SetRecord(types.FailedRecord(index, err))
+}
+
+func notePreview(result *types.Result, index int, cid string) {
+	if result == nil {
+		return
+	}
+
+	result.SetRecord(types.ImportRecord{
+		Index:        index,
+		CID:          cid,
+		ImportStatus: types.ImportStatusPreview,
+	})
+}
+
+func writeRecord(outputDir string, record *corev1.Record) (string, error) {
 	// Remove importer-only debug fields (e.g. __mcp_debug_source)
 	_ = shared.StripImportDebugFields(record)
 
 	cid := record.GetCid()
 	if cid == "" {
-		return errors.New("failed to derive CID for record")
+		return "", errors.New("failed to derive CID for record")
 	}
 
 	payload, err := json.Marshal(record.GetData())
 	if err != nil {
-		return fmt.Errorf("failed to encode record %q: %w", cid, err)
+		return "", fmt.Errorf("failed to encode record %q: %w", cid, err)
 	}
 
 	fileName := cid + ".record.json"
@@ -381,8 +451,8 @@ func writeRecord(outputDir string, record *corev1.Record) error {
 	outputPath := filepath.Join(outputDir, fileName)
 
 	if err := os.WriteFile(outputPath, payload, 0o640); err != nil { //nolint:mnd,gosec
-		return fmt.Errorf("failed to write record %q: %w", fileName, err)
+		return "", fmt.Errorf("failed to write record %q: %w", fileName, err)
 	}
 
-	return nil
+	return cid, nil
 }

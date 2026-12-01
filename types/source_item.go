@@ -30,7 +30,9 @@ const (
 
 // SourceItem is one record from fetch through dedup before OASF transformation.
 // SourceItem.Kind selects which field is valid.
+// Index is the item's position in the fetched input, assigned once before dedup.
 type SourceItem struct {
+	Index   int
 	Kind    SourceKind
 	MCP     mcpapiv0.ServerResponse
 	A2A     *structpb.Struct

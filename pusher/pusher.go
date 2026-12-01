@@ -13,6 +13,7 @@ import (
 	"github.com/agntcy/dir-importer/config"
 	"github.com/agntcy/dir-importer/internal/utils/logging"
 	"github.com/agntcy/dir-importer/shared"
+	"github.com/agntcy/dir-importer/types"
 	corev1 "github.com/agntcy/dir/api/core/v1"
 	"google.golang.org/protobuf/encoding/protojson"
 )
@@ -52,7 +53,7 @@ func NewClientPusher(client config.ClientInterface, debug bool, signFunc config.
 //
 // The sequential approach ensures all records are attempted, even if some fail,
 // at the cost of reduced throughput and increased latency.
-func (p *ClientPusher) Push(ctx context.Context, inputCh <-chan *corev1.Record) (<-chan *corev1.RecordRef, <-chan error) {
+func (p *ClientPusher) Push(ctx context.Context, inputCh <-chan types.StagedRecord, result *types.Result) (<-chan *corev1.RecordRef, <-chan error) {
 	refCh := make(chan *corev1.RecordRef)
 	errCh := make(chan error)
 
@@ -62,16 +63,29 @@ func (p *ClientPusher) Push(ctx context.Context, inputCh <-chan *corev1.Record) 
 
 		// Push records one-by-one to ensure all records are processed
 		// even if some fail validation
-		for record := range inputCh {
+		for staged := range inputCh {
+			record := staged.Record
+
 			// Extract and remove non-schema debug fields before push (DIR validates record data strictly).
 			debugSourceJSON := shared.StripImportDebugFields(record)
 
 			ref, err := p.client.Push(ctx, record)
 			if err != nil {
+				result.SetRecord(types.FailedRecord(staged.Index, err))
 				p.handlePushError(err, record, debugSourceJSON, errCh, ctx)
 
 				continue
 			}
+
+			if ref == nil || ref.GetCid() == "" {
+				err = errors.New("push returned an empty CID")
+				result.SetRecord(types.FailedRecord(staged.Index, err))
+				p.handlePushError(err, record, debugSourceJSON, errCh, ctx)
+
+				continue
+			}
+
+			recordImported(result, staged.Index, ref.GetCid())
 
 			// Sign record if signing is enabled
 			if p.signFunc != nil {
@@ -96,6 +110,24 @@ func (p *ClientPusher) Push(ctx context.Context, inputCh <-chan *corev1.Record) 
 	}()
 
 	return refCh, errCh
+}
+
+// recordImported stores the pushed CID for an input and counts it as imported.
+// A signing failure after this still leaves the row imported.
+func recordImported(result *types.Result, index int, cid string) {
+	if result == nil {
+		return
+	}
+
+	result.Mu.Lock()
+	result.ImportedCount++
+	result.Mu.Unlock()
+
+	result.SetRecord(types.ImportRecord{
+		Index:        index,
+		CID:          cid,
+		ImportStatus: types.ImportStatusImported,
+	})
 }
 
 // handlePushError handles push errors and sends them to the error channel.

@@ -84,8 +84,8 @@ func NewLLMEnricher(ctx context.Context, cfg *enricherconfig.LLMConfig) (*LLMEnr
 // Enrich reads records from inputCh, enriches each, and sends them on the returned channel.
 //
 //nolint:dupl // Enrich loop mirrors ExtractorEnricher.Enrich — same goroutine scaffold, different enrichRecord implementation.
-func (e *LLMEnricher) Enrich(ctx context.Context, inputCh <-chan *corev1.Record, result *types.Result) (<-chan *corev1.Record, <-chan error) {
-	out := make(chan *corev1.Record)
+func (e *LLMEnricher) Enrich(ctx context.Context, inputCh <-chan types.StagedRecord, result *types.Result) (<-chan types.StagedRecord, <-chan error) {
+	out := make(chan types.StagedRecord)
 	errCh := make(chan error)
 
 	go func() {
@@ -96,23 +96,27 @@ func (e *LLMEnricher) Enrich(ctx context.Context, inputCh <-chan *corev1.Record,
 			select {
 			case <-ctx.Done():
 				return
-			case rec, ok := <-inputCh:
+			case staged, ok := <-inputCh:
 				if !ok {
 					return
 				}
 
-				if err := e.enrichRecord(ctx, rec.GetData()); err != nil {
+				if err := e.enrichRecord(ctx, staged.Record.GetData()); err != nil {
+					err = fmt.Errorf("enrich record: %w", err)
+
 					result.Mu.Lock()
 					result.FailedCount++
 					result.Mu.Unlock()
 
-					errCh <- fmt.Errorf("enrich record: %w", err)
+					result.SetRecord(types.FailedRecord(staged.Index, err))
+
+					errCh <- err
 
 					return
 				}
 
 				select {
-				case out <- rec:
+				case out <- staged:
 				case <-ctx.Done():
 					return
 				}

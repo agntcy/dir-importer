@@ -80,7 +80,7 @@ func NewDuplicateChecker(client config.ClientInterface, importType config.Import
 // FilterDuplicates implements the DuplicateChecker interface.
 // It filters out duplicate records from the input channel and returns a channel
 // with only non-duplicate records. It tracks the skipped (duplicate) count and
-// appends a skipped ImportRecord (existing CID) for each one.
+// records a skipped ImportRecord (existing CID, which may be empty) for each one.
 // The transform stage will track the total records that are actually processed.
 func (c *DuplicateChecker) FilterDuplicates(ctx context.Context, inputCh <-chan types.SourceItem, result *types.Result) <-chan types.SourceItem {
 	outputCh := make(chan types.SourceItem)
@@ -97,21 +97,19 @@ func (c *DuplicateChecker) FilterDuplicates(ctx context.Context, inputCh <-chan 
 					return
 				}
 
-				// Check if duplicate. A match with an empty CID is still skipped, but
-				// omitted from tabular output because that output requires a CID.
+				// Check if duplicate. A match with an empty CID is still skipped and
+				// still recorded, so the input index keeps its row.
 				if cid, dup := c.isDuplicate(ctx, source); dup {
 					result.Mu.Lock()
 					result.TotalRecords++
 					result.SkippedCount++
-
-					if cid != "" {
-						result.Records = append(result.Records, types.ImportRecord{
-							CID:          cid,
-							ImportStatus: types.ImportStatusSkipped,
-						})
-					}
-
 					result.Mu.Unlock()
+
+					result.SetRecord(types.ImportRecord{
+						Index:        source.Index,
+						CID:          cid,
+						ImportStatus: types.ImportStatusSkipped,
+					})
 
 					continue
 				}

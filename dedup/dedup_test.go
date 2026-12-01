@@ -215,12 +215,13 @@ func TestFilterDuplicates_SkipsKnownDuplicate(t *testing.T) {
 
 	wantCID := recordWith("dup", testVersion).GetCid()
 
-	if len(result.Records) != 1 {
-		t.Fatalf("len(Records) = %d, want 1", len(result.Records))
+	records := result.Outcomes()
+	if len(records) != 1 {
+		t.Fatalf("len(Records) = %d, want 1", len(records))
 	}
 
-	if result.Records[0].CID != wantCID || result.Records[0].ImportStatus != types.ImportStatusSkipped {
-		t.Errorf("Records[0] = %+v, want CID %q status %q", result.Records[0], wantCID, types.ImportStatusSkipped)
+	if records[0].CID != wantCID || records[0].ImportStatus != types.ImportStatusSkipped {
+		t.Errorf("Records[0] = %+v, want CID %q status %q", records[0], wantCID, types.ImportStatusSkipped)
 	}
 }
 
@@ -253,8 +254,8 @@ func TestFilterDuplicates_PassThroughWhenUnknown(t *testing.T) {
 		t.Errorf("SkippedCount = %d", result.SkippedCount)
 	}
 
-	if len(result.Records) != 0 {
-		t.Errorf("len(Records) = %d, want 0", len(result.Records))
+	if len(result.Outcomes()) != 0 {
+		t.Errorf("len(Records) = %d, want 0", len(result.Outcomes()))
 	}
 }
 

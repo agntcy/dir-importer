@@ -6,9 +6,11 @@ package pusher
 import (
 	"context"
 	"errors"
+	"reflect"
 	"sync"
 	"testing"
 
+	"github.com/agntcy/dir-importer/types"
 	corev1 "github.com/agntcy/dir/api/core/v1"
 	searchv1 "github.com/agntcy/dir/api/search/v1"
 	"github.com/agntcy/dir/client/streaming"
@@ -59,12 +61,13 @@ func TestClientPusher_Push_Success(t *testing.T) {
 
 	p := NewClientPusher(client, false, nil)
 
-	in := make(chan *corev1.Record, 1)
-	in <- recordWithNameVer("a", "1")
+	in := make(chan types.StagedRecord, 1)
+	in <- types.StagedRecord{Index: 0, Record: recordWithNameVer("a", "1")}
 
 	close(in)
 
-	refCh, errCh := p.Push(ctx, in)
+	result := &types.Result{}
+	refCh, errCh := p.Push(ctx, in, result)
 
 	var cids []string
 
@@ -82,6 +85,11 @@ func TestClientPusher_Push_Success(t *testing.T) {
 
 	if len(cids) != 1 || cids[0] != "bafygood" {
 		t.Errorf("refs = %v", cids)
+	}
+
+	records := result.Outcomes()
+	if len(records) != 1 || records[0].Index != 0 || records[0].CID != "bafygood" || records[0].ImportStatus != types.ImportStatusImported {
+		t.Errorf("Outcomes = %+v, want index 0 imported bafygood", records)
 	}
 }
 
@@ -105,14 +113,15 @@ func TestClientPusher_Push_ErrorContinues(t *testing.T) {
 
 	p := NewClientPusher(client, false, nil)
 
-	in := make(chan *corev1.Record, 2)
-	in <- recordWithNameVer("a", "1")
+	in := make(chan types.StagedRecord, 2)
+	in <- types.StagedRecord{Index: 0, Record: recordWithNameVer("a", "1")}
 
-	in <- recordWithNameVer("b", "1")
+	in <- types.StagedRecord{Index: 1, Record: recordWithNameVer("b", "1")}
 
 	close(in)
 
-	refCh, errCh := p.Push(ctx, in)
+	result := &types.Result{}
+	refCh, errCh := p.Push(ctx, in, result)
 
 	var (
 		refs int
@@ -155,6 +164,14 @@ func TestClientPusher_Push_ErrorContinues(t *testing.T) {
 	if calls != 2 {
 		t.Errorf("Push calls = %d, want 2", calls)
 	}
+
+	want := []types.ImportRecord{
+		{Index: 0, ImportStatus: types.ImportStatusFailed, Error: "first push failed"},
+		{Index: 1, CID: "ok", ImportStatus: types.ImportStatusImported},
+	}
+	if !reflect.DeepEqual(result.Outcomes(), want) {
+		t.Errorf("Outcomes = %+v, want %+v", result.Outcomes(), want)
+	}
 }
 
 func TestClientPusher_Push_SignErrorNonFatal(t *testing.T) {
@@ -174,12 +191,13 @@ func TestClientPusher_Push_SignErrorNonFatal(t *testing.T) {
 		return signErr
 	})
 
-	in := make(chan *corev1.Record, 1)
-	in <- recordWithNameVer("a", "1")
+	in := make(chan types.StagedRecord, 1)
+	in <- types.StagedRecord{Index: 4, Record: recordWithNameVer("a", "1")}
 
 	close(in)
 
-	refCh, errCh := p.Push(ctx, in)
+	result := &types.Result{}
+	refCh, errCh := p.Push(ctx, in, result)
 
 	var (
 		refs       int
@@ -217,6 +235,11 @@ func TestClientPusher_Push_SignErrorNonFatal(t *testing.T) {
 
 	if signErrors != 1 {
 		t.Errorf("sign errors = %d, want 1", signErrors)
+	}
+
+	records := result.Outcomes()
+	if len(records) != 1 || records[0].Index != 4 || records[0].CID != "cid1" || records[0].ImportStatus != types.ImportStatusImported {
+		t.Errorf("Outcomes = %+v, want index 4 imported cid1", records)
 	}
 }
 

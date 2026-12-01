@@ -70,8 +70,8 @@ func TestExtractorEnricher_WritesSkillsAndDomains(t *testing.T) {
 		t.Fatalf("NewExtractorEnricher: %v", err)
 	}
 
-	in := make(chan *corev1.Record, 1)
-	in <- mcpRecord("agent-1", "does things")
+	in := make(chan types.StagedRecord, 1)
+	in <- stage(mcpRecord("agent-1", "does things"))
 
 	close(in)
 
@@ -105,8 +105,8 @@ func TestExtractorEnricher_MCPUsesNameAndDescription(t *testing.T) {
 
 	ee, _ := NewExtractorEnricher(&enricherconfig.ExtractorConfig{Extractor: fake})
 
-	in := make(chan *corev1.Record, 1)
-	in <- mcpRecord("agent-name", "agent description")
+	in := make(chan types.StagedRecord, 1)
+	in <- stage(mcpRecord("agent-name", "agent description"))
 
 	close(in)
 
@@ -124,8 +124,8 @@ func TestExtractorEnricher_ExtractError(t *testing.T) {
 	fake := &fakeExtractor{err: errors.New("boom")}
 	ee, _ := NewExtractorEnricher(&enricherconfig.ExtractorConfig{Extractor: fake})
 
-	in := make(chan *corev1.Record, 1)
-	in <- mcpRecord("agent-1", "desc")
+	in := make(chan types.StagedRecord, 1)
+	in <- stage(mcpRecord("agent-1", "desc"))
 
 	close(in)
 
@@ -148,8 +148,8 @@ func TestExtractorEnricher_EmptyTextFails(t *testing.T) {
 	fake := &fakeExtractor{}
 	ee, _ := NewExtractorEnricher(&enricherconfig.ExtractorConfig{Extractor: fake})
 
-	in := make(chan *corev1.Record, 1)
-	in <- mcpRecord("", "") // no text at all
+	in := make(chan types.StagedRecord, 1)
+	in <- stage(mcpRecord("", "")) // no text at all
 
 	close(in)
 
@@ -184,8 +184,8 @@ func TestExtractorEnricher_AgentSkillUsesSkillMarkdown(t *testing.T) {
 	fake := &fakeExtractor{result: enricherconfig.ExtractResult{Skills: []enricherconfig.TaxonomyClass{{Name: "s", ID: 1}}}}
 	ee, _ := NewExtractorEnricher(&enricherconfig.ExtractorConfig{Extractor: fake})
 
-	in := make(chan *corev1.Record, 1)
-	in <- &corev1.Record{Data: data}
+	in := make(chan types.StagedRecord, 1)
+	in <- stage(&corev1.Record{Data: data})
 
 	close(in)
 
@@ -198,14 +198,14 @@ func TestExtractorEnricher_AgentSkillUsesSkillMarkdown(t *testing.T) {
 }
 
 // drainOne waits for a single enriched record, failing on error or timeout.
-func drainOne(t *testing.T, out <-chan *corev1.Record, errCh <-chan error) *corev1.Record {
+func drainOne(t *testing.T, out <-chan types.StagedRecord, errCh <-chan error) *corev1.Record {
 	t.Helper()
 
 	for {
 		select {
 		case rec, ok := <-out:
 			if ok {
-				return rec
+				return rec.Record
 			}
 
 			out = nil
@@ -226,13 +226,13 @@ func drainOne(t *testing.T, out <-chan *corev1.Record, errCh <-chan error) *core
 }
 
 // assertFails expects an error on errCh and no record on out.
-func assertFails(t *testing.T, out <-chan *corev1.Record, errCh <-chan error) {
+func assertFails(t *testing.T, out <-chan types.StagedRecord, errCh <-chan error) {
 	t.Helper()
 
 	for {
 		select {
 		case rec, ok := <-out:
-			if ok && rec != nil {
+			if ok && rec.Record != nil {
 				t.Fatalf("expected no record, got one")
 			}
 

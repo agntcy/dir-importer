@@ -12,7 +12,6 @@ import (
 	typesv1 "buf.build/gen/go/agntcy/oasf/protocolbuffers/go/agntcy/oasf/types/v1"
 	enricherconfig "github.com/agntcy/dir-importer/enricher/config"
 	"github.com/agntcy/dir-importer/types"
-	corev1 "github.com/agntcy/dir/api/core/v1"
 	"github.com/agntcy/oasf-sdk/pkg/translator"
 	"google.golang.org/protobuf/types/known/structpb"
 )
@@ -44,8 +43,8 @@ func NewExtractorEnricher(cfg *enricherconfig.ExtractorConfig) (*ExtractorEnrich
 // the resulting skills and domains, and forwards them.
 //
 //nolint:dupl // Enrich loop mirrors LLMEnricher.Enrich — same goroutine scaffold, different enrichRecord implementation.
-func (ee *ExtractorEnricher) Enrich(ctx context.Context, inputCh <-chan *corev1.Record, result *types.Result) (<-chan *corev1.Record, <-chan error) {
-	out := make(chan *corev1.Record)
+func (ee *ExtractorEnricher) Enrich(ctx context.Context, inputCh <-chan types.StagedRecord, result *types.Result) (<-chan types.StagedRecord, <-chan error) {
+	out := make(chan types.StagedRecord)
 	errCh := make(chan error)
 
 	go func() {
@@ -56,23 +55,27 @@ func (ee *ExtractorEnricher) Enrich(ctx context.Context, inputCh <-chan *corev1.
 			select {
 			case <-ctx.Done():
 				return
-			case rec, ok := <-inputCh:
+			case staged, ok := <-inputCh:
 				if !ok {
 					return
 				}
 
-				if err := ee.enrichRecord(ctx, rec.GetData()); err != nil {
+				if err := ee.enrichRecord(ctx, staged.Record.GetData()); err != nil {
+					err = fmt.Errorf("enrich record: %w", err)
+
 					result.Mu.Lock()
 					result.FailedCount++
 					result.Mu.Unlock()
 
-					errCh <- fmt.Errorf("enrich record: %w", err)
+					result.SetRecord(types.FailedRecord(staged.Index, err))
+
+					errCh <- err
 
 					return
 				}
 
 				select {
-				case out <- rec:
+				case out <- staged:
 				case <-ctx.Done():
 					return
 				}
