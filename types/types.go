@@ -16,6 +16,24 @@ type Importer interface {
 	DryRun(ctx context.Context) *ImportResult
 }
 
+// ImportStatus is the per-record outcome in tabular import output.
+type ImportStatus string
+
+const (
+	// ImportStatusImported means the record was pushed during this run.
+	ImportStatusImported ImportStatus = "imported"
+	// ImportStatusSkipped means an identical record already existed and was not pushed.
+	// The CID is that existing record.
+	ImportStatusSkipped ImportStatus = "skipped"
+)
+
+// ImportRecord is one row of tabular import output.
+// dirctl import --output-cids writes these as JSONL.
+type ImportRecord struct {
+	CID          string       `json:"cid"`
+	ImportStatus ImportStatus `json:"importStatus"`
+}
+
 // ImportResult summarizes the outcome of an import operation.
 type ImportResult struct {
 	TotalRecords  int
@@ -25,6 +43,9 @@ type ImportResult struct {
 	Errors        []error
 	OutputDir     string
 	ImportedCIDs  []string
+	// Records holds one row per imported or skipped record, in the order they
+	// were recorded. Failed records are omitted because they have no CID.
+	Records []ImportRecord
 }
 
 // Fetcher is an interface for fetching records from an external source.
@@ -70,7 +91,8 @@ type Result struct {
 	SkippedCount  int
 	FailedCount   int
 	Errors        []error
-	ImportedCIDs  []string // CIDs of successfully imported records
+	ImportedCIDs  []string       // CIDs of successfully imported records
+	Records       []ImportRecord // Imported and skipped records, for tabular output
 	Mu            sync.Mutex
 }
 

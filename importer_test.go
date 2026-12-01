@@ -144,6 +144,10 @@ func (m *mockDedupByName) FilterDuplicates(
 					result.Mu.Lock()
 					result.TotalRecords++
 					result.SkippedCount++
+					result.Records = append(result.Records, types.ImportRecord{
+						CID:          "skipped-" + name,
+						ImportStatus: types.ImportStatusSkipped,
+					})
 					result.Mu.Unlock()
 
 					continue
@@ -545,6 +549,31 @@ func TestImporter_Run_WithDuplicateChecker(t *testing.T) {
 	expected := res.SkippedCount + res.ImportedCount + res.FailedCount
 	if res.TotalRecords != expected {
 		t.Errorf("TotalRecords %d != skipped+imported+failed = %d", res.TotalRecords, expected)
+	}
+
+	var imported, skipped int
+
+	for _, rec := range res.Records {
+		switch rec.ImportStatus {
+		case types.ImportStatusImported:
+			imported++
+
+			if rec.CID != "bafytestcid" {
+				t.Errorf("imported CID = %q, want bafytestcid", rec.CID)
+			}
+		case types.ImportStatusSkipped:
+			skipped++
+
+			if rec.CID != "skipped-item2" && rec.CID != "skipped-item4" {
+				t.Errorf("skipped CID = %q, want skipped-item2 or skipped-item4", rec.CID)
+			}
+		default:
+			t.Errorf("importStatus = %q, want imported or skipped", rec.ImportStatus)
+		}
+	}
+
+	if imported != 3 || skipped != 2 {
+		t.Errorf("Records imported=%d skipped=%d, want 3 imported and 2 skipped", imported, skipped)
 	}
 }
 
