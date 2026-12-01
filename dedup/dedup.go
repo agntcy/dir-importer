@@ -79,7 +79,8 @@ func NewDuplicateChecker(client config.ClientInterface, importType config.Import
 
 // FilterDuplicates implements the DuplicateChecker interface.
 // It filters out duplicate records from the input channel and returns a channel
-// with only non-duplicate records. It tracks only the skipped (duplicate) count.
+// with only non-duplicate records. It tracks the skipped (duplicate) count and
+// appends a skipped ImportRecord (existing CID) for each one.
 // The transform stage will track the total records that are actually processed.
 func (c *DuplicateChecker) FilterDuplicates(ctx context.Context, inputCh <-chan types.SourceItem, result *types.Result) <-chan types.SourceItem {
 	outputCh := make(chan types.SourceItem)
@@ -96,11 +97,20 @@ func (c *DuplicateChecker) FilterDuplicates(ctx context.Context, inputCh <-chan 
 					return
 				}
 
-				// Check if duplicate
-				if c.isDuplicate(ctx, source) {
+				// Check if duplicate. A match with an empty CID is still skipped, but
+				// omitted from tabular output because that output requires a CID.
+				if cid, dup := c.isDuplicate(ctx, source); dup {
 					result.Mu.Lock()
 					result.TotalRecords++
 					result.SkippedCount++
+
+					if cid != "" {
+						result.Records = append(result.Records, types.ImportRecord{
+							CID:          cid,
+							ImportStatus: types.ImportStatusSkipped,
+						})
+					}
+
 					result.Mu.Unlock()
 
 					continue
@@ -124,28 +134,31 @@ func (c *DuplicateChecker) FilterDuplicates(ctx context.Context, inputCh <-chan 
 // same conversion the transform stage performs), looks up existing records
 // sharing that item's name and version, and compares content hashes against
 // just those candidates.
-func (c *DuplicateChecker) isDuplicate(ctx context.Context, source types.SourceItem) bool {
+//
+// The returned CID is the existing record's CID when matched. ok is true even
+// when that CID cannot be derived; callers still skip the source.
+func (c *DuplicateChecker) isDuplicate(ctx context.Context, source types.SourceItem) (string, bool) {
 	if c.transform == nil {
-		return false
+		return "", false
 	}
 
 	record, err := c.transform(source)
 	if err != nil {
 		// Can't transform, so can't hash - not a duplicate. The transform
 		// stage will process (and report) this item's error normally.
-		return false
+		return "", false
 	}
 
 	hash, err := contentHash(record.GetData())
 	if err != nil {
 		// Can't determine - not a duplicate (will be processed)
-		return false
+		return "", false
 	}
 
 	name, version := recordNameVersion(record)
 	if name == "" {
 		// No name to scope a lookup by - can't find candidates.
-		return false
+		return "", false
 	}
 
 	refs, err := c.findCandidates(ctx, name, version)
@@ -153,11 +166,11 @@ func (c *DuplicateChecker) isDuplicate(ctx context.Context, source types.SourceI
 		dedupLogger.Warn("Duplicate lookup failed; importing without a duplicate check for this item",
 			"name", name, "version", version, "error", err)
 
-		return false
+		return "", false
 	}
 
 	if len(refs) == 0 {
-		return false
+		return "", false
 	}
 
 	existing, err := c.client.PullBatch(ctx, refs)
@@ -165,7 +178,7 @@ func (c *DuplicateChecker) isDuplicate(ctx context.Context, source types.SourceI
 		dedupLogger.Warn("Failed to pull candidate records for duplicate check; importing without a duplicate check for this item",
 			"name", name, "version", version, "error", err)
 
-		return false
+		return "", false
 	}
 
 	for _, e := range existing {
@@ -181,11 +194,11 @@ func (c *DuplicateChecker) isDuplicate(ctx context.Context, source types.SourceI
 				os.Stderr.Sync()
 			}
 
-			return true
+			return e.GetCid(), true
 		}
 	}
 
-	return false
+	return "", false
 }
 
 // findCandidates queries the directory for CIDs of records sharing name and

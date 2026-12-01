@@ -197,6 +197,10 @@ func (i *Importer) Run(ctx context.Context) *types.ImportResult {
 				result.Mu.Lock()
 				result.ImportedCount++
 				result.ImportedCIDs = append(result.ImportedCIDs, ref.GetCid())
+				result.Records = append(result.Records, types.ImportRecord{
+					CID:          ref.GetCid(),
+					ImportStatus: types.ImportStatusImported,
+				})
 				result.Mu.Unlock()
 			}
 		}
@@ -225,6 +229,7 @@ func (i *Importer) Run(ctx context.Context) *types.ImportResult {
 		FailedCount:   result.FailedCount,
 		Errors:        result.Errors,
 		ImportedCIDs:  result.ImportedCIDs,
+		Records:       result.Records,
 	}
 }
 
@@ -322,6 +327,7 @@ func (i *Importer) DryRun(ctx context.Context) *types.ImportResult {
 		Errors:        result.Errors,
 		OutputDir:     outputDir,
 		ImportedCIDs:  result.ImportedCIDs,
+		Records:       result.Records,
 	}
 }
 

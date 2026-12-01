@@ -212,6 +212,16 @@ func TestFilterDuplicates_SkipsKnownDuplicate(t *testing.T) {
 	if result.TotalRecords != 1 {
 		t.Errorf("TotalRecords after dedup = %d, want 1 (duplicate only)", result.TotalRecords)
 	}
+
+	wantCID := recordWith("dup", testVersion).GetCid()
+
+	if len(result.Records) != 1 {
+		t.Fatalf("len(Records) = %d, want 1", len(result.Records))
+	}
+
+	if result.Records[0].CID != wantCID || result.Records[0].ImportStatus != types.ImportStatusSkipped {
+		t.Errorf("Records[0] = %+v, want CID %q status %q", result.Records[0], wantCID, types.ImportStatusSkipped)
+	}
 }
 
 func TestFilterDuplicates_PassThroughWhenUnknown(t *testing.T) {
@@ -241,6 +251,10 @@ func TestFilterDuplicates_PassThroughWhenUnknown(t *testing.T) {
 
 	if result.SkippedCount != 0 {
 		t.Errorf("SkippedCount = %d", result.SkippedCount)
+	}
+
+	if len(result.Records) != 0 {
+		t.Errorf("len(Records) = %d, want 0", len(result.Records))
 	}
 }
 
@@ -522,8 +536,13 @@ func TestIsDuplicate_OASFFindsModuleLessCandidate(t *testing.T) {
 
 	item := types.OASFSourceItem(mustStruct(t, map[string]any{fieldName: "bare-agent", fieldVersion: testVersion}))
 
-	if !c.isDuplicate(context.Background(), item) {
+	cid, dup := c.isDuplicate(context.Background(), item)
+	if !dup {
 		t.Fatal("expected a module-less OASF record to still be found as a duplicate")
+	}
+
+	if cid == "" || cid != existing.GetCid() {
+		t.Errorf("duplicate CID = %q, want %q", cid, existing.GetCid())
 	}
 }
 
@@ -659,7 +678,7 @@ func TestIsDuplicate_StripsEnrichmentFromDirectoryRecords(t *testing.T) {
 
 	item := types.MCPSourceItem(mcpapiv0.ServerResponse{Server: mcpapiv0.ServerJSON{Name: "demo", Version: testVersion}})
 
-	if !c.isDuplicate(context.Background(), item) {
+	if _, dup := c.isDuplicate(context.Background(), item); !dup {
 		t.Fatal("expected the pre-enrichment item to match the enriched directory record after stripping")
 	}
 }
@@ -686,7 +705,7 @@ func TestIsDuplicate_SkipsCandidatesWithoutData(t *testing.T) {
 
 	item := types.A2ASourceItem(mustStruct(t, map[string]any{fieldName: "kept", fieldVersion: "9.9.9"}))
 
-	if !c.isDuplicate(context.Background(), item) {
+	if _, dup := c.isDuplicate(context.Background(), item); !dup {
 		t.Fatal("expected a match against the second (hashable) candidate")
 	}
 }
@@ -790,7 +809,7 @@ func TestIsDuplicate_FailsSafeOnSearchError(t *testing.T) {
 
 	item := types.MCPSourceItem(mcpapiv0.ServerResponse{Server: mcpapiv0.ServerJSON{Name: "x", Version: "1"}})
 
-	if c.isDuplicate(context.Background(), item) {
+	if _, dup := c.isDuplicate(context.Background(), item); dup {
 		t.Fatal("expected fail-safe (not a duplicate) when the directory search errors")
 	}
 }
@@ -808,7 +827,7 @@ func TestIsDuplicate_FailsSafeOnStreamError(t *testing.T) {
 
 	item := types.MCPSourceItem(mcpapiv0.ServerResponse{Server: mcpapiv0.ServerJSON{Name: "x", Version: "1"}})
 
-	if c.isDuplicate(context.Background(), item) {
+	if _, dup := c.isDuplicate(context.Background(), item); dup {
 		t.Fatal("expected fail-safe (not a duplicate) when the search stream errors")
 	}
 }
@@ -829,7 +848,7 @@ func TestIsDuplicate_FailsSafeOnPullBatchError(t *testing.T) {
 
 	item := types.MCPSourceItem(mcpapiv0.ServerResponse{Server: mcpapiv0.ServerJSON{Name: "x", Version: "1"}})
 
-	if c.isDuplicate(context.Background(), item) {
+	if _, dup := c.isDuplicate(context.Background(), item); dup {
 		t.Fatal("expected fail-safe (not a duplicate) when PullBatch errors")
 	}
 }
