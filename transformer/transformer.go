@@ -167,7 +167,7 @@ func (t *Transformer) TransformRecord(item types.SourceItem) (*corev1.Record, er
 		return record, nil
 
 	case types.SourceKindAICatalog:
-		record, err := t.convertAICatalogToOASF(item.Catalog)
+		record, err := t.convertAICatalogToOASF(item.Catalog, item.FallbackName)
 		if err != nil {
 			nv := item.NameVersion()
 			if nv == "" {

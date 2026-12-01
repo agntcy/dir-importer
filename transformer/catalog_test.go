@@ -41,7 +41,7 @@ func TestConvertAICatalogToOASF_EmbedsDocument(t *testing.T) {
 	}`
 	doc := catalogDocument(t, raw)
 
-	record, err := NewTransformer(false, []string{"Ada"}, "1.0.0").convertAICatalogToOASF(doc)
+	record, err := NewTransformer(false, []string{"Ada"}, "1.0.0").convertAICatalogToOASF(doc, "")
 	require.NoError(t, err)
 
 	decoded, err := record.Decode()
@@ -85,7 +85,7 @@ func TestConvertAICatalogToOASF_UsesHostIdentifier(t *testing.T) {
 		"host": {"displayName": "", "identifier": "https://example.com"}
 	}`)
 
-	record, err := NewTransformer(false, nil, "1.0.0").convertAICatalogToOASF(doc)
+	record, err := NewTransformer(false, nil, "1.0.0").convertAICatalogToOASF(doc, "")
 	require.NoError(t, err)
 
 	decoded, err := record.Decode()
@@ -100,9 +100,22 @@ func TestConvertAICatalogToOASF_RequiresHost(t *testing.T) {
 
 	doc := catalogDocument(t, `{"specVersion": "1.0", "entries": []}`)
 
-	_, err := NewTransformer(false, nil, "1.0.0").convertAICatalogToOASF(doc)
+	_, err := NewTransformer(false, nil, "1.0.0").convertAICatalogToOASF(doc, "")
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "no host")
+}
+
+func TestConvertAICatalogToOASF_UsesFileNameWhenHostIsMissing(t *testing.T) {
+	t.Parallel()
+
+	doc := catalogDocument(t, `{"specVersion": "1.0", "entries": []}`)
+
+	record, err := NewTransformer(false, nil, "1.0.0").convertAICatalogToOASF(doc, "clairvoyance.fyi")
+	require.NoError(t, err)
+
+	decoded, err := record.Decode()
+	require.NoError(t, err)
+	assert.Equal(t, "clairvoyance.fyi", decoded.GetName())
 }
 
 func TestAICatalogSourceItemNameVersion(t *testing.T) {
@@ -113,6 +126,11 @@ func TestAICatalogSourceItemNameVersion(t *testing.T) {
 		"host": {"displayName": "Example"}
 	}`)
 	assert.Equal(t, "Example@"+defaultCatalogVersion, types.AICatalogSourceItem(doc).NameVersion())
+
+	missing := catalogDocument(t, `{"specVersion": "1.0"}`)
+	item := types.AICatalogSourceItem(missing)
+	item.FallbackName = "clairvoyance.fyi"
+	assert.Equal(t, "clairvoyance.fyi@"+defaultCatalogVersion, item.NameVersion())
 }
 
 func catalogDocument(t *testing.T, raw string) *catalogv1.AICatalog {

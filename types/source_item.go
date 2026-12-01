@@ -37,6 +37,9 @@ type SourceItem struct {
 	Skill   *structpb.Struct
 	OASF    *structpb.Struct
 	Catalog *catalogv1.AICatalog
+	// FallbackName names an AI Catalog record when the document has no host.
+	// A file import sets it to the file name without its extension.
+	FallbackName string
 }
 
 // MCPSourceItem wraps an MCP server response for the pipeline.
@@ -82,7 +85,7 @@ func (s SourceItem) NameVersion() string {
 	case SourceKindOASF:
 		return nameVersion(topLevelNameVersionFields(s.OASF))
 	case SourceKindAICatalog:
-		return nameVersion(catalogRecordName(s.Catalog), "")
+		return nameVersion(catalogRecordName(s.Catalog, s.FallbackName), "")
 	}
 
 	return ""
@@ -123,18 +126,20 @@ func topLevelNameVersionFields(card *structpb.Struct) (string, string) {
 	return name, version
 }
 
-func catalogRecordName(doc *catalogv1.AICatalog) string {
-	if doc == nil {
-		return ""
+func catalogRecordName(doc *catalogv1.AICatalog, fallback string) string {
+	if doc != nil {
+		host := doc.GetHost()
+
+		if name := strings.TrimSpace(host.GetDisplayName()); name != "" {
+			return name
+		}
+
+		if id := strings.TrimSpace(host.GetIdentifier()); id != "" {
+			return id
+		}
 	}
 
-	host := doc.GetHost()
-
-	if name := strings.TrimSpace(host.GetDisplayName()); name != "" {
-		return name
-	}
-
-	return strings.TrimSpace(host.GetIdentifier())
+	return strings.TrimSpace(fallback)
 }
 
 func agentSkillNameVersionFields(skill *structpb.Struct) (string, string) {

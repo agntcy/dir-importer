@@ -30,12 +30,12 @@ const (
 
 // convertAICatalogToOASF builds one OASF record for one AI Catalog document.
 // The document is stored in the integration/ai_catalog module artifact.
-func (t *Transformer) convertAICatalogToOASF(doc *catalogv1.AICatalog) (*corev1.Record, error) {
+func (t *Transformer) convertAICatalogToOASF(doc *catalogv1.AICatalog, fallback string) (*corev1.Record, error) {
 	if doc == nil {
 		return nil, fmt.Errorf("AI Catalog source item missing document")
 	}
 
-	name, err := catalogRecordName(doc)
+	name, err := catalogRecordName(doc, fallback)
 	if err != nil {
 		return nil, err
 	}
@@ -86,11 +86,8 @@ func (t *Transformer) convertAICatalogToOASF(doc *catalogv1.AICatalog) (*corev1.
 	return record, nil
 }
 
-func catalogRecordName(doc *catalogv1.AICatalog) (string, error) {
+func catalogRecordName(doc *catalogv1.AICatalog, fallback string) (string, error) {
 	host := doc.GetHost()
-	if host == nil {
-		return "", fmt.Errorf("catalog has no host")
-	}
 
 	if name := strings.TrimSpace(host.GetDisplayName()); name != "" {
 		return name, nil
@@ -98,6 +95,16 @@ func catalogRecordName(doc *catalogv1.AICatalog) (string, error) {
 
 	if id := strings.TrimSpace(host.GetIdentifier()); id != "" {
 		return id, nil
+	}
+
+	// A catalog can be minimal and omit host. The file name is the domain the
+	// document was fetched from, so the Directory record still has a name.
+	if name := strings.TrimSpace(fallback); name != "" {
+		return name, nil
+	}
+
+	if host == nil {
+		return "", fmt.Errorf("catalog has no host")
 	}
 
 	return "", fmt.Errorf("catalog host has no display name")
