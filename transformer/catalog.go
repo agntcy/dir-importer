@@ -40,6 +40,8 @@ func (t *Transformer) convertAICatalogToOASF(doc *catalogv1.AICatalog, fallback 
 		return nil, err
 	}
 
+	// protojson output changes across builds (insignificant whitespace). Parse it
+	// and hash the encoding/json form, the same normalization Record CIDs use.
 	payload, err := protojson.Marshal(doc)
 	if err != nil {
 		return nil, fmt.Errorf("encode AI Catalog: %w", err)
@@ -50,7 +52,12 @@ func (t *Transformer) convertAICatalogToOASF(doc *catalogv1.AICatalog, fallback 
 		return nil, fmt.Errorf("encode AI Catalog: %w", err)
 	}
 
-	sum := sha256.Sum256(payload)
+	canonical, err := json.Marshal(document)
+	if err != nil {
+		return nil, fmt.Errorf("encode AI Catalog: %w", err)
+	}
+
+	sum := sha256.Sum256(canonical)
 
 	data, err := structpb.NewStruct(map[string]any{
 		"name":           name,
@@ -68,7 +75,7 @@ func (t *Transformer) convertAICatalogToOASF(doc *catalogv1.AICatalog, fallback 
 				"artifact": map[string]any{
 					"media_type": catalogv1.CatalogMediaType,
 					"digest":     "sha256:" + hex.EncodeToString(sum[:]),
-					"size":       len(payload),
+					"size":       len(canonical),
 					"json":       document,
 				},
 			},

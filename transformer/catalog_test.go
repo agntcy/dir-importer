@@ -6,6 +6,7 @@ package transformer
 import (
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
 	"testing"
 	"time"
 
@@ -61,17 +62,18 @@ func TestConvertAICatalogToOASF_EmbedsDocument(t *testing.T) {
 	assert.Equal(t, catalogv1.CatalogMediaType, module.GetArtifactMediaType())
 
 	artifact := moduleArtifact(t, record)
-	payload, err := protojson.Marshal(doc)
+	stored := artifact.GetFields()["json"].GetStructValue()
+	require.NotNil(t, stored)
+
+	canonical, err := json.Marshal(stored.AsMap())
 	require.NoError(t, err)
 
-	sum := sha256.Sum256(payload)
+	sum := sha256.Sum256(canonical)
 	assert.Equal(t, "sha256:"+hex.EncodeToString(sum[:]), artifact.GetFields()["digest"].GetStringValue())
-	assert.Equal(t, len(payload), int(artifact.GetFields()["size"].GetNumberValue()))
+	assert.Equal(t, len(canonical), int(artifact.GetFields()["size"].GetNumberValue()))
 
-	document := artifact.GetFields()["json"].GetStructValue()
-	require.NotNil(t, document)
-	assert.Equal(t, "1.0", document.GetFields()["specVersion"].GetStringValue())
-	entries := document.GetFields()["entries"].GetListValue().GetValues()
+	assert.Equal(t, "1.0", stored.GetFields()["specVersion"].GetStringValue())
+	entries := stored.GetFields()["entries"].GetListValue().GetValues()
 	require.Len(t, entries, 2)
 	assert.Equal(t, "https://example.com/card.json", entries[0].GetStructValue().GetFields()["url"].GetStringValue())
 	assert.Equal(t, "mcp", entries[1].GetStructValue().GetFields()["data"].GetStructValue().GetFields()["name"].GetStringValue())
