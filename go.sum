@@ -4,8 +4,8 @@ buf.build/gen/go/agntcy/oasf/protocolbuffers/go v1.36.12-20261127081811-0c14deca
 buf.build/gen/go/agntcy/oasf/protocolbuffers/go v1.36.12-20261127081811-0c14deca96eb.2/go.mod h1:fFU895SO7wQQGKQjtcNazRJgE8pigwfwTLmf4W2gRsk=
 buf.build/gen/go/bufbuild/protovalidate/protocolbuffers/go v1.36.12-20260825204119-511051f7f437.2 h1:NbnlmV26O7oZ1iM5tsCI+GEx+3ZSdrhvnKQ/eWSrLiY=
 buf.build/gen/go/bufbuild/protovalidate/protocolbuffers/go v1.36.12-20260825204119-511051f7f437.2/go.mod h1:TCt1lluMFnctISJXvkIQ4x3ABrPuUKCWKyjKdkJNBpw=
-github.com/Agent-Card/ai-catalog-go v0.3.0 h1:DP49MyGN4WwdNLK4iClq0US8W3bnfDbaN4KBhOmqrUY=
-github.com/Agent-Card/ai-catalog-go v0.3.0/go.mod h1:xMelpW5dWl60Fb6sRasAAvZdTMdbfDdPvncez+VwA9E=
+github.com/Agent-Card/ai-catalog-go v0.9.0 h1:vpLMPWK5BA5y1V51QiX3lutMjADiR5nq1qkZLoCEdyw=
+github.com/Agent-Card/ai-catalog-go v0.9.0/go.mod h1:9PcL8tin6NhXW2V33ZnDztjiUrDjnhSRP0N1j54QOZM=
 github.com/Masterminds/semver/v3 v3.5.0 h1:kQceYJfbupGfZOKZQg0kou0DgAKhzDg2NZPAwZ/2OOE=
 github.com/Masterminds/semver/v3 v3.5.0/go.mod h1:4V+yj/TJE1HU9XfppCwVMZq3I84lprf4nC11bSS5beM=
 github.com/agntcy/dir/api v1.9.1 h1:0ccaBslzBTltfFHVwPSyFdGFoigapA6pjWBiixliliY=
