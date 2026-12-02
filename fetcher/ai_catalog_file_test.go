@@ -12,6 +12,7 @@ import (
 	"github.com/agntcy/dir-importer/types"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"google.golang.org/protobuf/types/known/structpb"
 )
 
 func TestAICatalogFileFetcher_EmitsOneDocument(t *testing.T) {
@@ -46,9 +47,10 @@ func TestAICatalogFileFetcher_EmitsOneDocument(t *testing.T) {
 	require.Empty(t, errs)
 	require.Len(t, items, 1)
 	assert.Equal(t, types.SourceKindAICatalog, items[0].Kind)
-	assert.Equal(t, "Example", items[0].Catalog.GetHost().GetDisplayName())
-	require.Len(t, items[0].Catalog.GetEntries(), 2)
-	assert.Equal(t, "https://example.invalid/card.json", items[0].Catalog.GetEntries()[1].GetUrl())
+	assert.Equal(t, "Example", hostDisplayName(items[0].Catalog))
+	entries := catalogEntries(t, items[0].Catalog)
+	require.Len(t, entries, 2)
+	assert.Equal(t, "https://example.invalid/card.json", entries[1].GetStructValue().GetFields()["url"].GetStringValue())
 }
 
 func TestAICatalogFileFetcher_NamesAHostlessCatalogAfterItsFile(t *testing.T) {
@@ -64,7 +66,7 @@ func TestAICatalogFileFetcher_NamesAHostlessCatalogAfterItsFile(t *testing.T) {
 	items, errs := collectCatalog(t, fetch)
 	require.Empty(t, errs)
 	require.Len(t, items, 1)
-	assert.Nil(t, items[0].Catalog.GetHost())
+	assert.Nil(t, items[0].Catalog.GetFields()["host"].GetStructValue())
 	assert.Equal(t, "clairvoyance.fyi", items[0].FallbackName)
 }
 
@@ -83,8 +85,8 @@ func TestAICatalogFileFetcher_DirectoryEmitsOneItemPerFile(t *testing.T) {
 	require.Len(t, items, 2)
 
 	names := []string{
-		items[0].Catalog.GetHost().GetDisplayName(),
-		items[1].Catalog.GetHost().GetDisplayName(),
+		hostDisplayName(items[0].Catalog),
+		hostDisplayName(items[1].Catalog),
 	}
 	assert.ElementsMatch(t, []string{"Alpha", "Beta"}, names)
 }
@@ -94,13 +96,21 @@ func TestDecodeCatalog_RejectsUnknownSpec(t *testing.T) {
 
 	_, err := decodeCatalog([]byte(`{"specVersion":"2.0","host":{"displayName":"a"}}`))
 	require.Error(t, err)
-	assert.Contains(t, err.Error(), "unsupported AI Catalog spec version")
+	assert.Contains(t, err.Error(), "unsupported specVersion major version")
 
 	_, err = decodeCatalog([]byte(`{"specVersion":"10.0","host":{"displayName":"a"}}`))
 	require.Error(t, err)
-	assert.Contains(t, err.Error(), "unsupported AI Catalog spec version")
+	assert.Contains(t, err.Error(), "unsupported specVersion major version")
 
 	_, err = decodeCatalog([]byte(`{"specVersion":"1.0.0","host":{"displayName":"a"}}`))
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "Major.Minor")
+}
+
+func TestDecodeCatalog_RejectsSpecMajorZero(t *testing.T) {
+	t.Parallel()
+
+	_, err := decodeCatalog([]byte(`{"specVersion":"0.1","host":{"displayName":"a"}}`))
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "unsupported AI Catalog spec version")
 }
@@ -110,10 +120,40 @@ func TestDecodeCatalog_RejectsMissingSpec(t *testing.T) {
 
 	_, err := decodeCatalog([]byte(`{"host":{"displayName":"a"},"entries":[]}`))
 	require.Error(t, err)
-	assert.Contains(t, err.Error(), "missing spec version")
+	assert.Contains(t, err.Error(), "specVersion must not be empty")
 }
 
-func TestDecodeCatalog_IgnoresUnknownEntryFields(t *testing.T) {
+func TestDecodeCatalog_RejectsEntryWithoutArtifact(t *testing.T) {
+	t.Parallel()
+
+	_, err := decodeCatalog([]byte(`{
+		"specVersion": "1.0",
+		"host": {"displayName": "a"},
+		"entries": [{"identifier": "urn:example:a", "type": "application/a2a-agent-card+json"}]
+	}`))
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "exactly one of 'url' or 'data'")
+}
+
+func TestDecodeCatalog_AllowsIdentifierWarning(t *testing.T) {
+	t.Parallel()
+
+	doc, err := decodeCatalog([]byte(`{
+		"specVersion": "1.0",
+		"host": {"displayName": "a"},
+		"entries": [{
+			"identifier": "not-a-uri",
+			"type": "application/a2a-agent-card+json",
+			"url": "https://example.invalid/card.json"
+		}]
+	}`))
+	require.NoError(t, err)
+	entries := catalogEntries(t, doc)
+	require.Len(t, entries, 1)
+	assert.Equal(t, "not-a-uri", entries[0].GetStructValue().GetFields()["identifier"].GetStringValue())
+}
+
+func TestDecodeCatalog_KeepsUnknownEntryFields(t *testing.T) {
 	t.Parallel()
 
 	doc, err := decodeCatalog([]byte(`{
@@ -128,8 +168,14 @@ func TestDecodeCatalog_IgnoresUnknownEntryFields(t *testing.T) {
 		}]
 	}`))
 	require.NoError(t, err)
-	require.Len(t, doc.GetEntries(), 1)
-	assert.Equal(t, "urn:example:a", doc.GetEntries()[0].GetIdentifier())
+	entries := catalogEntries(t, doc)
+	require.Len(t, entries, 1)
+	entry := entries[0].GetStructValue().GetFields()
+	assert.Equal(t, "urn:example:a", entry["identifier"].GetStringValue())
+	assert.Equal(t, "sha256:ab", entry["digest"].GetStringValue())
+	queries := entry["representativeQueries"].GetListValue().GetValues()
+	require.Len(t, queries, 1)
+	assert.Equal(t, "q", queries[0].GetStringValue())
 }
 
 func TestDecodeCatalog_AllowsEmptyEntries(t *testing.T) {
@@ -137,7 +183,20 @@ func TestDecodeCatalog_AllowsEmptyEntries(t *testing.T) {
 
 	doc, err := decodeCatalog([]byte(`{"specVersion":"1.0","host":{"displayName":"a"},"entries":[]}`))
 	require.NoError(t, err)
-	assert.Empty(t, doc.GetEntries())
+	assert.Empty(t, catalogEntries(t, doc))
+}
+
+func hostDisplayName(doc *structpb.Struct) string {
+	return doc.GetFields()["host"].GetStructValue().GetFields()["displayName"].GetStringValue()
+}
+
+func catalogEntries(t *testing.T, doc *structpb.Struct) []*structpb.Value {
+	t.Helper()
+
+	entries := doc.GetFields()["entries"].GetListValue()
+	require.NotNil(t, entries)
+
+	return entries.GetValues()
 }
 
 func writeCatalog(t *testing.T, path, name string) {

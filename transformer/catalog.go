@@ -13,7 +13,6 @@ import (
 
 	catalogv1 "github.com/agntcy/dir/api/catalog/v1"
 	corev1 "github.com/agntcy/dir/api/core/v1"
-	"google.golang.org/protobuf/encoding/protojson"
 	"google.golang.org/protobuf/types/known/structpb"
 )
 
@@ -30,7 +29,7 @@ const (
 
 // convertAICatalogToOASF builds one OASF record for one AI Catalog document.
 // The document is stored in the integration/ai_catalog module artifact.
-func (t *Transformer) convertAICatalogToOASF(doc *catalogv1.AICatalog, fallback string) (*corev1.Record, error) {
+func (t *Transformer) convertAICatalogToOASF(doc *structpb.Struct, fallback string) (*corev1.Record, error) {
 	if doc == nil {
 		return nil, fmt.Errorf("AI Catalog source item missing document")
 	}
@@ -40,17 +39,8 @@ func (t *Transformer) convertAICatalogToOASF(doc *catalogv1.AICatalog, fallback 
 		return nil, err
 	}
 
-	// protojson output changes across builds (insignificant whitespace). Parse it
-	// and hash the encoding/json form, the same normalization Record CIDs use.
-	payload, err := protojson.Marshal(doc)
-	if err != nil {
-		return nil, fmt.Errorf("encode AI Catalog: %w", err)
-	}
-
-	var document map[string]any
-	if err := json.Unmarshal(payload, &document); err != nil {
-		return nil, fmt.Errorf("encode AI Catalog: %w", err)
-	}
+	// Hash the encoding/json form, the same normalization Record CIDs use.
+	document := doc.AsMap()
 
 	canonical, err := json.Marshal(document)
 	if err != nil {
@@ -70,7 +60,7 @@ func (t *Transformer) convertAICatalogToOASF(doc *catalogv1.AICatalog, fallback 
 			map[string]any{
 				"name": aiCatalogModuleName,
 				"data": map[string]any{
-					"spec_version": strings.TrimSpace(doc.GetSpecVersion()),
+					"spec_version": structString(doc, "specVersion"),
 				},
 				"artifact": map[string]any{
 					"media_type": catalogv1.CatalogMediaType,
@@ -93,14 +83,14 @@ func (t *Transformer) convertAICatalogToOASF(doc *catalogv1.AICatalog, fallback 
 	return record, nil
 }
 
-func catalogRecordName(doc *catalogv1.AICatalog, fallback string) (string, error) {
-	host := doc.GetHost()
+func catalogRecordName(doc *structpb.Struct, fallback string) (string, error) {
+	host := nestedStruct(doc, "host")
 
-	if name := strings.TrimSpace(host.GetDisplayName()); name != "" {
+	if name := structString(host, "displayName"); name != "" {
 		return name, nil
 	}
 
-	if id := strings.TrimSpace(host.GetIdentifier()); id != "" {
+	if id := structString(host, "identifier"); id != "" {
 		return id, nil
 	}
 
@@ -115,6 +105,22 @@ func catalogRecordName(doc *catalogv1.AICatalog, fallback string) (string, error
 	}
 
 	return "", fmt.Errorf("catalog host has no display name")
+}
+
+func nestedStruct(doc *structpb.Struct, key string) *structpb.Struct {
+	if doc == nil {
+		return nil
+	}
+
+	return doc.GetFields()[key].GetStructValue()
+}
+
+func structString(doc *structpb.Struct, key string) string {
+	if doc == nil {
+		return ""
+	}
+
+	return strings.TrimSpace(doc.GetFields()[key].GetStringValue())
 }
 
 func catalogAuthors(authors []string) []any {
