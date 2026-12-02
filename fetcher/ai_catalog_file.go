@@ -6,14 +6,16 @@ package fetcher
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"path/filepath"
 	"strings"
 
+	"github.com/Agent-Card/ai-catalog-go/catalog"
+	"github.com/Agent-Card/ai-catalog-go/validate"
 	"github.com/agntcy/dir-importer/types"
-	catalogv1 "github.com/agntcy/dir/api/catalog/v1"
-	"google.golang.org/protobuf/encoding/protojson"
+	"google.golang.org/protobuf/types/known/structpb"
 )
 
 // aiCatalogFileFetcher reads AI Catalog documents from a local JSON file or a
@@ -98,7 +100,7 @@ func emitCatalogFile(
 	return false
 }
 
-func decodeCatalog(raw []byte) (*catalogv1.AICatalog, error) {
+func decodeCatalog(raw []byte) (*structpb.Struct, error) {
 	raw = bytes.TrimSpace(bytes.TrimPrefix(raw, []byte("\xef\xbb\xbf")))
 	if len(raw) == 0 {
 		return nil, errors.New("file is empty")
@@ -108,24 +110,57 @@ func decodeCatalog(raw []byte) (*catalogv1.AICatalog, error) {
 		return nil, errors.New("AI Catalog document must be a JSON object")
 	}
 
-	var doc catalogv1.AICatalog
-	// Published catalogs carry entry fields this proto does not know yet,
-	// such as digest and representativeQueries. Ignoring them keeps the
-	// import moving; the stored document contains only the known fields.
-	if err := (protojson.UnmarshalOptions{DiscardUnknown: true}).Unmarshal(raw, &doc); err != nil {
+	if err := validateCatalogDocument(raw); err != nil {
+		return nil, err
+	}
+
+	var document map[string]any
+	if err := json.Unmarshal(raw, &document); err != nil {
 		return nil, fmt.Errorf("decode AI Catalog: %w", err)
 	}
 
-	version := strings.TrimSpace(doc.GetSpecVersion())
-	if !supportedCatalogSpec(version) {
-		if version == "" {
-			return nil, errors.New("catalog is missing spec version")
-		}
-
-		return nil, fmt.Errorf("unsupported AI Catalog spec version %q", version)
+	// Keep every field from the published object.
+	doc, err := structpb.NewStruct(document)
+	if err != nil {
+		return nil, fmt.Errorf("decode AI Catalog: %w", err)
 	}
 
-	return &doc, nil
+	return doc, nil
+}
+
+// validateCatalogDocument checks raw against the AI Catalog specification.
+// The SDK accepts spec major 0; this importer only imports 1.x.
+func validateCatalogDocument(raw []byte) error {
+	parsed, err := catalog.Parse(raw)
+	if err != nil {
+		return fmt.Errorf("decode AI Catalog: %w", err)
+	}
+
+	if err := catalogConformanceError(validate.Validate(parsed)); err != nil {
+		return err
+	}
+
+	version := strings.TrimSpace(parsed.SpecVersion)
+	if !supportedCatalogSpec(version) {
+		return fmt.Errorf("unsupported AI Catalog spec version %q", version)
+	}
+
+	return nil
+}
+
+// catalogConformanceError returns an error when result has validation errors.
+// Warnings, including did:web profile notes, do not fail the import.
+func catalogConformanceError(result validate.Result) error {
+	if result.IsValid {
+		return nil
+	}
+
+	msgs := make([]string, len(result.Errors))
+	for i, d := range result.Errors {
+		msgs[i] = d.Path + ": " + d.Message
+	}
+
+	return fmt.Errorf("invalid AI Catalog: %s", strings.Join(msgs, "; "))
 }
 
 // supportedCatalogSpec reports whether version is a 1.x spec version written as major.minor.

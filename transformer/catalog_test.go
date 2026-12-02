@@ -15,7 +15,6 @@ import (
 	corev1 "github.com/agntcy/dir/api/core/v1"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
-	"google.golang.org/protobuf/encoding/protojson"
 	"google.golang.org/protobuf/types/known/structpb"
 )
 
@@ -30,7 +29,9 @@ func TestConvertAICatalogToOASF_EmbedsDocument(t *testing.T) {
 				"identifier": "urn:example:agent",
 				"displayName": "Agent",
 				"type": "application/a2a-agent-card+json",
-				"url": "https://example.com/card.json"
+				"url": "https://example.com/card.json",
+				"digest": "sha256:ab",
+				"representativeQueries": ["q"]
 			},
 			{
 				"identifier": "urn:example:mcp",
@@ -76,6 +77,10 @@ func TestConvertAICatalogToOASF_EmbedsDocument(t *testing.T) {
 	entries := stored.GetFields()["entries"].GetListValue().GetValues()
 	require.Len(t, entries, 2)
 	assert.Equal(t, "https://example.com/card.json", entries[0].GetStructValue().GetFields()["url"].GetStringValue())
+	assert.Equal(t, "sha256:ab", entries[0].GetStructValue().GetFields()["digest"].GetStringValue())
+	queries := entries[0].GetStructValue().GetFields()["representativeQueries"].GetListValue().GetValues()
+	require.Len(t, queries, 1)
+	assert.Equal(t, "q", queries[0].GetStringValue())
 	assert.Equal(t, "mcp", entries[1].GetStructValue().GetFields()["data"].GetStructValue().GetFields()["name"].GetStringValue())
 }
 
@@ -135,13 +140,16 @@ func TestAICatalogSourceItemNameVersion(t *testing.T) {
 	assert.Equal(t, "clairvoyance.fyi@"+defaultCatalogVersion, item.NameVersion())
 }
 
-func catalogDocument(t *testing.T, raw string) *catalogv1.AICatalog {
+func catalogDocument(t *testing.T, raw string) *structpb.Struct {
 	t.Helper()
 
-	var doc catalogv1.AICatalog
-	require.NoError(t, protojson.Unmarshal([]byte(raw), &doc))
+	var document map[string]any
+	require.NoError(t, json.Unmarshal([]byte(raw), &document))
 
-	return &doc
+	doc, err := structpb.NewStruct(document)
+	require.NoError(t, err)
+
+	return doc
 }
 
 func moduleArtifact(t *testing.T, record *corev1.Record) *structpb.Struct {

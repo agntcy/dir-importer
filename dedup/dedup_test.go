@@ -147,7 +147,9 @@ func testTransform(item types.SourceItem) (*corev1.Record, error) {
 			return nil, errors.New("testTransform: AI Catalog source item missing document")
 		}
 
-		return recordWithDescription(item.Catalog.GetHost().GetDisplayName(), "v1.0.0", ""), nil
+		name := item.Catalog.GetFields()["host"].GetStructValue().GetFields()["displayName"].GetStringValue()
+
+		return recordWithDescription(name, "v1.0.0", ""), nil
 	default:
 		return nil, fmt.Errorf("testTransform: unsupported source kind: %v", item.Kind)
 	}

@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"strings"
 
-	catalogv1 "github.com/agntcy/dir/api/catalog/v1"
 	mcpapiv0 "github.com/modelcontextprotocol/registry/pkg/api/v0"
 	"google.golang.org/protobuf/types/known/structpb"
 )
@@ -24,7 +23,7 @@ const (
 	SourceKindAgentSkill
 	// SourceKindOASF is a record already in OASF format as [structpb.Struct] (e.g. --dry-run output re-imported).
 	SourceKindOASF
-	// SourceKindAICatalog is one AI Catalog document (application/ai-catalog+json).
+	// SourceKindAICatalog is one AI Catalog document (application/ai-catalog+json) as [structpb.Struct].
 	SourceKindAICatalog
 )
 
@@ -36,7 +35,7 @@ type SourceItem struct {
 	A2A     *structpb.Struct
 	Skill   *structpb.Struct
 	OASF    *structpb.Struct
-	Catalog *catalogv1.AICatalog
+	Catalog *structpb.Struct
 	// FallbackName names an AI Catalog record when the document has no host.
 	// A file import sets it to the file name without its extension.
 	FallbackName string
@@ -63,7 +62,7 @@ func OASFSourceItem(record *structpb.Struct) SourceItem {
 }
 
 // AICatalogSourceItem wraps one AI Catalog document for the pipeline.
-func AICatalogSourceItem(doc *catalogv1.AICatalog) SourceItem {
+func AICatalogSourceItem(doc *structpb.Struct) SourceItem {
 	return SourceItem{Kind: SourceKindAICatalog, Catalog: doc}
 }
 
@@ -126,20 +125,34 @@ func topLevelNameVersionFields(card *structpb.Struct) (string, string) {
 	return name, version
 }
 
-func catalogRecordName(doc *catalogv1.AICatalog, fallback string) string {
-	if doc != nil {
-		host := doc.GetHost()
+func catalogRecordName(doc *structpb.Struct, fallback string) string {
+	host := nestedStruct(doc, "host")
 
-		if name := strings.TrimSpace(host.GetDisplayName()); name != "" {
-			return name
-		}
+	if name := structString(host, "displayName"); name != "" {
+		return name
+	}
 
-		if id := strings.TrimSpace(host.GetIdentifier()); id != "" {
-			return id
-		}
+	if id := structString(host, "identifier"); id != "" {
+		return id
 	}
 
 	return strings.TrimSpace(fallback)
+}
+
+func nestedStruct(doc *structpb.Struct, key string) *structpb.Struct {
+	if doc == nil {
+		return nil
+	}
+
+	return doc.GetFields()[key].GetStructValue()
+}
+
+func structString(doc *structpb.Struct, key string) string {
+	if doc == nil {
+		return ""
+	}
+
+	return strings.TrimSpace(doc.GetFields()[key].GetStringValue())
 }
 
 func agentSkillNameVersionFields(skill *structpb.Struct) (string, string) {
