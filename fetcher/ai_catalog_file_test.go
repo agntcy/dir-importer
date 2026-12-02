@@ -163,7 +163,7 @@ func TestDecodeCatalog_KeepsUnknownEntryFields(t *testing.T) {
 			"identifier": "urn:example:a",
 			"type": "application/mcp-server-card+json",
 			"url": "https://example.invalid/a",
-			"digest": "sha256:ab",
+			"digest": "sha256:9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08",
 			"representativeQueries": ["q"]
 		}]
 	}`))
@@ -172,7 +172,7 @@ func TestDecodeCatalog_KeepsUnknownEntryFields(t *testing.T) {
 	require.Len(t, entries, 1)
 	entry := entries[0].GetStructValue().GetFields()
 	assert.Equal(t, "urn:example:a", entry["identifier"].GetStringValue())
-	assert.Equal(t, "sha256:ab", entry["digest"].GetStringValue())
+	assert.Equal(t, "sha256:9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08", entry["digest"].GetStringValue())
 	queries := entry["representativeQueries"].GetListValue().GetValues()
 	require.Len(t, queries, 1)
 	assert.Equal(t, "q", queries[0].GetStringValue())
