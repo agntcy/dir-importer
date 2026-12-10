@@ -27,6 +27,9 @@ const (
 	ImportStatusSkipped ImportStatus = "skipped"
 	// ImportStatusFailed means this input produced no CID.
 	ImportStatusFailed ImportStatus = "failed"
+	// ImportStatusPreview means a dry run derived the record's CID and wrote it
+	// without pushing.
+	ImportStatusPreview ImportStatus = "preview"
 )
 
 // ImportRecord is one row of tabular import output.
@@ -55,9 +58,9 @@ type ImportResult struct {
 	Errors        []error
 	OutputDir     string
 	ImportedCIDs  []string
-	// Records holds one row per imported, skipped, or failed record, sorted by Index.
-	// A failed row has no CID. Decode errors that never became an input item are
-	// reported only in Errors.
+	// Records holds one row per imported, skipped, failed, or previewed record, sorted
+	// by Index. A failed row has no CID. Decode errors that never became an input
+	// item are reported only in Errors.
 	Records []ImportRecord
 }
 
