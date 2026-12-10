@@ -61,11 +61,10 @@ func (ee *ExtractorEnricher) Enrich(ctx context.Context, inputCh <-chan types.St
 				}
 
 				if err := ee.enrichRecord(ctx, staged.Record.GetData()); err != nil {
-					result.Mu.Lock()
-					result.FailedCount++
-					result.Mu.Unlock()
+					err = fmt.Errorf("enrich record: %w", err)
+					result.RecordFailure(staged.Index, err)
 
-					errCh <- fmt.Errorf("enrich record: %w", err)
+					errCh <- err
 
 					return
 				}

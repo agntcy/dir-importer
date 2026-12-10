@@ -76,12 +76,11 @@ func (t *Transformer) Transform(ctx context.Context, inputCh <-chan types.Source
 				// Transform the record
 				record, err := t.TransformRecord(source)
 				if err != nil {
-					result.Mu.Lock()
-					result.FailedCount++
-					result.Mu.Unlock()
+					err = fmt.Errorf("transform error: %w", err)
+					result.RecordFailure(source.Index, err)
 
 					select {
-					case errCh <- fmt.Errorf("transform error: %w", err):
+					case errCh <- err:
 					case <-ctx.Done():
 						return
 					}

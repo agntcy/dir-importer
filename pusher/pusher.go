@@ -71,6 +71,7 @@ func (p *ClientPusher) Push(ctx context.Context, inputCh <-chan types.StagedReco
 
 			ref, err := p.client.Push(ctx, record)
 			if err != nil {
+				result.RecordFailure(staged.Index, err)
 				p.handlePushError(err, record, debugSourceJSON, errCh, ctx)
 
 				continue
@@ -80,7 +81,9 @@ func (p *ClientPusher) Push(ctx context.Context, inputCh <-chan types.StagedReco
 			if p.signFunc != nil {
 				if signErr := p.signFunc(ctx, ref.GetCid()); signErr != nil {
 					logger.Warn("Failed to sign record", "cid", ref.GetCid(), "error", signErr)
-					// Send signing error but don't fail the import - record was pushed successfully
+					// The record was pushed. Count the signing error without a failed row.
+					result.IncrementFailedCount()
+
 					select {
 					case errCh <- fmt.Errorf("signing failed for CID %s: %w", ref.GetCid(), signErr):
 					case <-ctx.Done():

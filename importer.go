@@ -200,14 +200,14 @@ func (i *Importer) Run(ctx context.Context) *types.ImportResult {
 		}
 	}()
 
-	// Track push errors
+	// Track push errors. A push failure records its own row and FailedCount.
+	// A signing error increments FailedCount in the pusher and has no row.
 	go func() {
 		defer wg.Done()
 
 		for err := range pushErrCh {
 			if err != nil {
 				result.Mu.Lock()
-				result.FailedCount++
 				result.Errors = append(result.Errors, err)
 				result.Mu.Unlock()
 			}
