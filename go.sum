@@ -1,5 +1,5 @@
-buf.build/gen/go/agntcy/oasf-sdk/protocolbuffers/go v1.36.12-20260911081041-07202faeff63.2 h1:LHUjHjbPYFl0BbgXHmW4lTHq01QCCoUvvohzxHo8lk0=
-buf.build/gen/go/agntcy/oasf-sdk/protocolbuffers/go v1.36.12-20260911081041-07202faeff63.2/go.mod h1:OKrypRTN8TPQY+X9elmC8r4XIo+5jZbfVEo2O1zm3FY=
+buf.build/gen/go/agntcy/oasf-sdk/protocolbuffers/go v1.36.12-20261104144821-f8039ffa88d8.2 h1:q29KnXdZnHsVBp5NpXcptPcN4jlVPiq5ZZA8lYz/gJY=
+buf.build/gen/go/agntcy/oasf-sdk/protocolbuffers/go v1.36.12-20261104144821-f8039ffa88d8.2/go.mod h1:OKrypRTN8TPQY+X9elmC8r4XIo+5jZbfVEo2O1zm3FY=
 buf.build/gen/go/agntcy/oasf/protocolbuffers/go v1.36.12-20261127081811-0c14deca96eb.2 h1:QKr/hxEkm3PVHHfvgSiWvsILr3g4j0SUBlP7ZlO8hBk=
 buf.build/gen/go/agntcy/oasf/protocolbuffers/go v1.36.12-20261127081811-0c14deca96eb.2/go.mod h1:fFU895SO7wQQGKQjtcNazRJgE8pigwfwTLmf4W2gRsk=
 buf.build/gen/go/bufbuild/protovalidate/protocolbuffers/go v1.36.12-20260825204119-511051f7f437.2 h1:NbnlmV26O7oZ1iM5tsCI+GEx+3ZSdrhvnKQ/eWSrLiY=
@@ -8,10 +8,10 @@ github.com/Agent-Card/ai-catalog-go v0.9.0 h1:vpLMPWK5BA5y1V51QiX3lutMjADiR5nq1q
 github.com/Agent-Card/ai-catalog-go v0.9.0/go.mod h1:9PcL8tin6NhXW2V33ZnDztjiUrDjnhSRP0N1j54QOZM=
 github.com/Masterminds/semver/v3 v3.5.0 h1:kQceYJfbupGfZOKZQg0kou0DgAKhzDg2NZPAwZ/2OOE=
 github.com/Masterminds/semver/v3 v3.5.0/go.mod h1:4V+yj/TJE1HU9XfppCwVMZq3I84lprf4nC11bSS5beM=
-github.com/agntcy/dir/api v1.9.1 h1:0ccaBslzBTltfFHVwPSyFdGFoigapA6pjWBiixliliY=
-github.com/agntcy/dir/api v1.9.1/go.mod h1:akaqGOLImfy96sb6jfb6WIanONNpIKeGFyhDxRt7zg8=
-github.com/agntcy/dir/client v1.9.1 h1:gbcZKx+nrY7P8Nipoiovo/QkEcmQ1dRAT+PDJqLNfe0=
-github.com/agntcy/dir/client v1.9.1/go.mod h1:YIHk5OYBKHWMH8FHFm5/r5Da8LubSnzTZ+E7NdPZ5tY=
+github.com/agntcy/dir/api v1.9.2 h1:etVitJQIdtChInaB/N0uEEZ2B6fc/2Zs4TFpZ6J1JmY=
+github.com/agntcy/dir/api v1.9.2/go.mod h1:HrSoWuf+YdmYAumt9RIE9TyEf1VB+pVE3r6N5h5HV8Q=
+github.com/agntcy/dir/client v1.9.2 h1:xmd0rtG/bs1DS/oF9+9WrWXpTtnrfcS1GQXTcAef9uk=
+github.com/agntcy/dir/client v1.9.2/go.mod h1:pkmBPX5wMXJpYWh8fB/j2auU4XrL/PG/Gl3WEd1rkk4=
 github.com/agntcy/oasf-sdk/pkg v1.3.1-0.20260910081500-f0c6172a010a h1:PmcWcS60Q3QBRiAFlWMyUKTMLpVd7BbLtJ3tyfpJgK4=
 github.com/agntcy/oasf-sdk/pkg v1.3.1-0.20260910081500-f0c6172a010a/go.mod h1:yKdXbsWbDhZ7lmc7zsd/VJSjYIbFsoSTWSnhTxdAOzU=
 github.com/cyberphone/json-canonicalization v0.0.0-20261011152517-32a48195b9b2 h1:kiKRqubtsqSxZQKODeKebT0Im5VtsHkLnmVHNSTIgrk=
@@ -74,8 +74,8 @@ github.com/stretchr/testify v1.12.1 h1:EuwCh5fleGS7H32xRwO3wRGT7DxrDhLAT6FF8MpWD
 github.com/stretchr/testify v1.12.1/go.mod h1:MDEgiDPPsNp5cuIrHPPCyornHKgEVbtFUmoNlxoYthg=
 github.com/yosida95/uritemplate/v3 v3.0.2 h1:Ed3Oyj9yrmi9087+NczuL5BwkIc4wvTb5zIM+UJPGz4=
 github.com/yosida95/uritemplate/v3 v3.0.2/go.mod h1:ILOh0sOhIJR3+L/8afwt/kE++YT040gmv5BQTMR2HP4=
-go.yaml.in/yaml/v3 v3.0.5 h1:N6y/pJk8buWs9NY5ERU2HSMfm+IuD/OtfdAnq6kESPw=
-go.yaml.in/yaml/v3 v3.0.5/go.mod h1:HVTZu1O7/Vkt2N+BFy8Zza+lnLsABggaTM2ZpNIGuKg=
+go.yaml.in/yaml/v3 v3.0.6 h1:zcDfvjXEqTQmpjniUBLc91xYJMB2c4QOFxEF/LCEckM=
+go.yaml.in/yaml/v3 v3.0.6/go.mod h1:HVTZu1O7/Vkt2N+BFy8Zza+lnLsABggaTM2ZpNIGuKg=
 golang.org/x/crypto v0.58.1-0.20261009181718-2f1f834330b2 h1:zGDaB+/Mus2mScKvZ23k+W9NAUbP56sNM9SptgvWI5A=
 golang.org/x/crypto v0.58.1-0.20261009181718-2f1f834330b2/go.mod h1:Xh+kl5A+M0gMiWDytH2Hhr5Z7WbNCpv/eB/EFgfSk+w=
 golang.org/x/mod v0.43.0 h1:MFuq5J6s35W9D3IjkwyWc9vHh0nENOrt5K8Iof4ofmg=
