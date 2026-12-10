@@ -623,6 +623,20 @@ func TestImporter_Run_Force_BypassesDedup(t *testing.T) {
 
 // --- Dry run & directory output ---
 
+func requirePreviewRows(t *testing.T, records []types.ImportRecord, n int) {
+	t.Helper()
+
+	if len(records) != n {
+		t.Fatalf("len(Records) = %d, want %d", len(records), n)
+	}
+
+	for i, rec := range records {
+		if rec.Index != i || rec.ImportStatus != types.ImportStatusPreview || rec.CID == "" {
+			t.Errorf("Records[%d] = %+v, want index %d preview and a CID", i, rec, i)
+		}
+	}
+}
+
 func TestImporter_DryRun_WritesDefaultOutputDir(t *testing.T) {
 	ctx := context.Background()
 	dir := t.TempDir()
@@ -642,6 +656,8 @@ func TestImporter_DryRun_WritesDefaultOutputDir(t *testing.T) {
 	if res.TotalRecords != 2 {
 		t.Errorf("TotalRecords = %d, want 2", res.TotalRecords)
 	}
+
+	requirePreviewRows(t, res.Records, 2)
 
 	if res.OutputDir == "" {
 		t.Fatal("OutputDir is empty; expected a default to be generated")
@@ -795,9 +811,12 @@ func TestWriteRecords_OneFilePerRecord(t *testing.T) {
 
 	close(ch)
 
-	if err := writeRecords(dir, ch); err != nil {
+	result := &types.Result{}
+	if err := writeRecords(dir, ch, result); err != nil {
 		t.Fatalf("writeRecords: %v", err)
 	}
+
+	requirePreviewRows(t, result.Records, 2)
 
 	entries, err := os.ReadDir(dir)
 	if err != nil {
@@ -851,7 +870,7 @@ func TestWriteRecords_IdenticalRecordsDeduplicate(t *testing.T) {
 
 	close(ch)
 
-	if err := writeRecords(dir, ch); err != nil {
+	if err := writeRecords(dir, ch, nil); err != nil {
 		t.Fatalf("writeRecords: %v", err)
 	}
 
@@ -892,7 +911,7 @@ func TestWriteRecords_DistinctRecordsDistinctFilenames(t *testing.T) {
 
 	close(ch)
 
-	if err := writeRecords(dir, ch); err != nil {
+	if err := writeRecords(dir, ch, nil); err != nil {
 		t.Fatalf("writeRecords: %v", err)
 	}
 
@@ -932,7 +951,7 @@ func TestWriteRecords_SkipsNilRecords(t *testing.T) {
 
 	close(ch)
 
-	if err := writeRecords(dir, ch); err != nil {
+	if err := writeRecords(dir, ch, nil); err != nil {
 		t.Fatalf("writeRecords: %v", err)
 	}
 
@@ -1035,13 +1054,19 @@ func TestWriteRecords_RecordWithoutDataErrors(t *testing.T) {
 
 	close(ch)
 
-	err := writeRecords(dir, ch)
+	result := &types.Result{}
+
+	err := writeRecords(dir, ch, result)
 	if err == nil {
 		t.Fatal("expected error for record without derivable CID")
 	}
 
 	if !strings.Contains(err.Error(), "CID") {
 		t.Errorf("error %q does not mention CID", err.Error())
+	}
+
+	if len(result.Records) != 1 || result.Records[0].ImportStatus != types.ImportStatusFailed || result.Records[0].CID != "" {
+		t.Errorf("Records = %+v, want one failed row without a CID", result.Records)
 	}
 }
 
@@ -1060,7 +1085,7 @@ func TestWriteRecords_MkdirFails(t *testing.T) {
 	ch := make(chan types.StagedRecord)
 	close(ch)
 
-	err := writeRecords(bad, ch)
+	err := writeRecords(bad, ch, nil)
 	if err == nil {
 		t.Fatal("expected error creating directory under a regular file")
 	}
@@ -1107,7 +1132,7 @@ func TestWriteRecords_StripsImportDebugFields(t *testing.T) {
 
 	close(ch)
 
-	if err := writeRecords(dir, ch); err != nil {
+	if err := writeRecords(dir, ch, nil); err != nil {
 		t.Fatalf("writeRecords: %v", err)
 	}
 

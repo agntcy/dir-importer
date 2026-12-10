@@ -299,7 +299,7 @@ func (i *Importer) DryRun(ctx context.Context) *types.ImportResult {
 			}
 		}()
 
-		if err := writeRecords(outputDir, enrichedCh); err != nil {
+		if err := writeRecords(outputDir, enrichedCh, result); err != nil {
 			result.Mu.Lock()
 			result.Errors = append(result.Errors, fmt.Errorf("failed to write records: %w", err))
 			result.Mu.Unlock()
@@ -366,11 +366,13 @@ func finishResult(result *types.Result, outputDir string) *types.ImportResult {
 }
 
 // writeRecords writes one JSON file per record into outputDir, named by the
-// record's CID (`<cid>.record.json`).
-func writeRecords(outputDir string, recordsCh <-chan types.StagedRecord) error {
+// record's CID (`<cid>.record.json`). Each written record is stored on result
+// as a preview row. A record that cannot be written is a failed row.
+func writeRecords(outputDir string, recordsCh <-chan types.StagedRecord, result *types.Result) error {
 	if err := os.MkdirAll(outputDir, 0o750); err != nil { //nolint:mnd
-		// Drain to avoid blocking upstream stages.
-		for range recordsCh {
+		// Drain to avoid blocking upstream stages, and keep each input's row.
+		for staged := range recordsCh {
+			result.RecordFailure(staged.Index, err)
 		}
 
 		return fmt.Errorf("failed to create output directory %q: %w", outputDir, err)
@@ -383,9 +385,15 @@ func writeRecords(outputDir string, recordsCh <-chan types.StagedRecord) error {
 			continue
 		}
 
-		if err := writeRecord(outputDir, staged.Record); err != nil {
+		cid, err := writeRecord(outputDir, staged.Record)
+		if err != nil {
+			result.RecordFailure(staged.Index, err)
 			writeErrs = append(writeErrs, err)
+
+			continue
 		}
+
+		notePreview(result, staged.Index, cid)
 	}
 
 	if len(writeErrs) > 0 {
@@ -395,18 +403,32 @@ func writeRecords(outputDir string, recordsCh <-chan types.StagedRecord) error {
 	return nil
 }
 
-func writeRecord(outputDir string, record *corev1.Record) error {
+func notePreview(result *types.Result, index int, cid string) {
+	if result == nil {
+		return
+	}
+
+	result.Mu.Lock()
+	result.Records = append(result.Records, types.ImportRecord{
+		Index:        index,
+		CID:          cid,
+		ImportStatus: types.ImportStatusPreview,
+	})
+	result.Mu.Unlock()
+}
+
+func writeRecord(outputDir string, record *corev1.Record) (string, error) {
 	// Remove importer-only debug fields (e.g. __mcp_debug_source)
 	_ = shared.StripImportDebugFields(record)
 
 	cid := record.GetCid()
 	if cid == "" {
-		return errors.New("failed to derive CID for record")
+		return "", errors.New("failed to derive CID for record")
 	}
 
 	payload, err := json.Marshal(record.GetData())
 	if err != nil {
-		return fmt.Errorf("failed to encode record %q: %w", cid, err)
+		return "", fmt.Errorf("failed to encode record %q: %w", cid, err)
 	}
 
 	fileName := cid + ".record.json"
@@ -415,8 +437,8 @@ func writeRecord(outputDir string, record *corev1.Record) error {
 	outputPath := filepath.Join(outputDir, fileName)
 
 	if err := os.WriteFile(outputPath, payload, 0o640); err != nil { //nolint:mnd,gosec
-		return fmt.Errorf("failed to write record %q: %w", fileName, err)
+		return "", fmt.Errorf("failed to write record %q: %w", fileName, err)
 	}
 
-	return nil
+	return cid, nil
 }
