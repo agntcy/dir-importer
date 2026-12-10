@@ -19,6 +19,7 @@ func TestWriteImportRecordsJSONL(t *testing.T) {
 		{Index: 1, CID: "bafyskipped", ImportStatus: ImportStatusSkipped},
 		{Index: 2, ImportStatus: ImportStatusFailed, Error: "transform error: boom"},
 		{Index: 3, CID: "bafypreview", ImportStatus: ImportStatusPreview},
+		{Index: 4, ImportStatus: ImportStatusSkipped, Error: "could not calculate the CID of the existing record"},
 	}
 
 	if err := WriteImportRecordsJSONL(&buf, records); err != nil {
@@ -31,6 +32,7 @@ func TestWriteImportRecordsJSONL(t *testing.T) {
 		`{"index":1,"cid":"bafyskipped","importStatus":"skipped"}`,
 		`{"index":2,"importStatus":"failed","error":"transform error: boom"}`,
 		`{"index":3,"cid":"bafypreview","importStatus":"preview"}`,
+		`{"index":4,"importStatus":"skipped","error":"could not calculate the CID of the existing record"}`,
 		"",
 	}, "\n")
 

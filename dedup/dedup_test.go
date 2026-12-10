@@ -226,6 +226,54 @@ func TestFilterDuplicates_SkipsKnownDuplicate(t *testing.T) {
 	}
 }
 
+func TestFilterDuplicates_EmptyCIDStillRecorded(t *testing.T) {
+	t.Parallel()
+
+	ctx := context.Background()
+	result := &types.Result{}
+
+	matched := recordWith("dup", testVersion)
+	matched.Data.Fields[skillsField] = structpb.NewStringValue("\xff")
+
+	client := &stubClient{
+		searchFn: func(_ context.Context, req *searchv1.SearchCIDsRequest) (streaming.StreamResult[searchv1.SearchCIDsResponse], error) {
+			if queryNameValue(req) == "dup" {
+				return newStubStreamResult([]string{cidBafy1}, nil), nil
+			}
+
+			return newStubStreamResult(nil, nil), nil
+		},
+		pullFn: func(_ context.Context, _ []*corev1.RecordRef) ([]*corev1.Record, error) {
+			return []*corev1.Record{matched}, nil
+		},
+	}
+
+	c := &DuplicateChecker{client: client, transform: testTransform}
+
+	in := make(chan types.SourceItem, 1)
+	in <- types.MCPSourceItem(mcpapiv0.ServerResponse{Server: mcpapiv0.ServerJSON{Name: "dup", Version: testVersion}})
+
+	close(in)
+
+	out := c.FilterDuplicates(ctx, in, result)
+
+	for range out {
+		t.Fatal("duplicate was passed through")
+	}
+
+	if result.SkippedCount != 1 {
+		t.Errorf("SkippedCount = %d, want 1", result.SkippedCount)
+	}
+
+	if len(result.Records) != 1 {
+		t.Fatalf("len(Records) = %d, want 1", len(result.Records))
+	}
+
+	if result.Records[0] != (types.ImportRecord{Index: 0, ImportStatus: types.ImportStatusSkipped, Error: emptyDuplicateCIDReason}) {
+		t.Errorf("Records[0] = %+v, want index 0 skipped with no CID and an error", result.Records[0])
+	}
+}
+
 func TestFilterDuplicates_PassThroughWhenUnknown(t *testing.T) {
 	t.Parallel()
 
