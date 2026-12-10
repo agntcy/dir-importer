@@ -64,9 +64,13 @@ func (ee *ExtractorEnricher) Enrich(ctx context.Context, inputCh <-chan types.St
 					err = fmt.Errorf("enrich record: %w", err)
 					result.RecordFailure(staged.Index, err)
 
-					errCh <- err
+					select {
+					case errCh <- err:
+					case <-ctx.Done():
+						return
+					}
 
-					return
+					continue
 				}
 
 				select {

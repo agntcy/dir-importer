@@ -239,12 +239,11 @@ func TestStaticEnricher_Enrich_ContextCancellation(t *testing.T) {
 	close(in)
 }
 
-func TestStaticEnricher_Enrich_StopsOnFirstError(t *testing.T) {
+func TestStaticEnricher_Enrich_ContinuesAfterError(t *testing.T) {
 	t.Parallel()
 
-	// Enrich closes its output after the first nil-data error so downstream
-	// stages get no further records from a degraded enricher. The failed input
-	// still gets a row.
+	// A bad record is recorded and the enricher keeps going, so a later input
+	// is still enriched.
 	se := newStaticEnricherFixture(t)
 
 	in := make(chan types.StagedRecord, 2)
@@ -258,8 +257,8 @@ func TestStaticEnricher_Enrich_StopsOnFirstError(t *testing.T) {
 	out, errCh := se.Enrich(context.Background(), in, result)
 
 	records, errs := drainBoth(t, out, errCh)
-	if len(records) != 0 {
-		t.Errorf("got %d records, want 0 (Enrich should stop after first error)", len(records))
+	if len(records) != 1 || records[0].GetData() == nil {
+		t.Errorf("got %d records, want the record after the error", len(records))
 	}
 
 	if len(result.Records) != 1 || result.Records[0].ImportStatus != types.ImportStatusFailed || result.Records[0].Error != "static enricher: record has nil data" || result.Records[0].CID != "" {
