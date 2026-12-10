@@ -10,7 +10,6 @@ import (
 
 	enricherconfig "github.com/agntcy/dir-importer/enricher/config"
 	"github.com/agntcy/dir-importer/types"
-	corev1 "github.com/agntcy/dir/api/core/v1"
 	"google.golang.org/protobuf/types/known/structpb"
 )
 
@@ -39,8 +38,8 @@ func NewStaticEnricher(cfg *enricherconfig.StaticConfig) (*StaticEnricher, error
 }
 
 // Enrich reads records from inputCh, injects the configured skills and domains, and forwards them.
-func (se *StaticEnricher) Enrich(ctx context.Context, inputCh <-chan *corev1.Record, result *types.Result) (<-chan *corev1.Record, <-chan error) {
-	outputCh := make(chan *corev1.Record)
+func (se *StaticEnricher) Enrich(ctx context.Context, inputCh <-chan types.StagedRecord, result *types.Result) (<-chan types.StagedRecord, <-chan error) {
+	outputCh := make(chan types.StagedRecord)
 	errCh := make(chan error)
 
 	go func() {
@@ -51,12 +50,12 @@ func (se *StaticEnricher) Enrich(ctx context.Context, inputCh <-chan *corev1.Rec
 			select {
 			case <-ctx.Done():
 				return
-			case record, ok := <-inputCh:
+			case staged, ok := <-inputCh:
 				if !ok {
 					return
 				}
 
-				data := record.GetData()
+				data := staged.Record.GetData()
 				if data == nil || data.Fields == nil {
 					result.Mu.Lock()
 					result.FailedCount++
@@ -71,7 +70,7 @@ func (se *StaticEnricher) Enrich(ctx context.Context, inputCh <-chan *corev1.Rec
 				data.Fields["domains"] = structpb.NewListValue(se.domains)
 
 				select {
-				case outputCh <- record:
+				case outputCh <- staged:
 				case <-ctx.Done():
 					return
 				}

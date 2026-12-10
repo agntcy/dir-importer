@@ -10,7 +10,7 @@ import (
 )
 
 // WriteImportRecordsJSONL writes one JSON object per line.
-// Each object has "cid" and "importStatus" ("imported" or "skipped").
+// Each object has "index", "cid", and "importStatus" ("imported" or "skipped").
 func WriteImportRecordsJSONL(w io.Writer, records []ImportRecord) error {
 	enc := json.NewEncoder(w)
 	enc.SetEscapeHTML(false)

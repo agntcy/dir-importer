@@ -29,9 +29,18 @@ const (
 
 // ImportRecord is one row of tabular import output.
 // dirctl import --output-cids writes these as JSONL.
+// Index is the item's position in the fetched input, starting at 0.
 type ImportRecord struct {
+	Index        int          `json:"index"`
 	CID          string       `json:"cid"`
 	ImportStatus ImportStatus `json:"importStatus"`
+}
+
+// StagedRecord is one OASF record moving through enrich and push,
+// tagged with the input index assigned before dedup.
+type StagedRecord struct {
+	Index  int
+	Record *corev1.Record
 }
 
 // ImportResult summarizes the outcome of an import operation.
@@ -43,8 +52,9 @@ type ImportResult struct {
 	Errors        []error
 	OutputDir     string
 	ImportedCIDs  []string
-	// Records holds one row per imported or skipped record, in the order they
-	// were recorded. Failed records are omitted because they have no CID.
+	// Records holds one row per imported or skipped record, sorted by Index.
+	// Failed records are omitted because they have no CID. Decode errors that
+	// never became an input item are reported only in Errors.
 	Records []ImportRecord
 }
 
@@ -60,19 +70,20 @@ type Fetcher interface {
 // For example, converting MCP servers to OASF format.
 type Transformer interface {
 	// Transform converts a source record to a target format.
-	Transform(ctx context.Context, inputCh <-chan SourceItem, result *Result) (<-chan *corev1.Record, <-chan error)
+	Transform(ctx context.Context, inputCh <-chan SourceItem, result *Result) (<-chan StagedRecord, <-chan error)
 }
 
 // Enricher is an interface for enriching records with additional data.
 type Enricher interface {
 	// Enrich enriches a record with additional data.
-	Enrich(ctx context.Context, inputCh <-chan *corev1.Record, result *Result) (<-chan *corev1.Record, <-chan error)
+	Enrich(ctx context.Context, inputCh <-chan StagedRecord, result *Result) (<-chan StagedRecord, <-chan error)
 }
 
 // Pusher is an interface for pushing records to the destination (DIR).
 type Pusher interface {
 	// Push pushes records to the destination and returns the result channel and error channel.
-	Push(ctx context.Context, inputCh <-chan *corev1.Record) (<-chan *corev1.RecordRef, <-chan error)
+	// It records each imported row, including its input index, on result.
+	Push(ctx context.Context, inputCh <-chan StagedRecord, result *Result) (<-chan *corev1.RecordRef, <-chan error)
 }
 
 // DuplicateChecker is an interface for checking and filtering duplicate records.

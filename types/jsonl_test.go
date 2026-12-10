@@ -15,8 +15,8 @@ func TestWriteImportRecordsJSONL(t *testing.T) {
 	var buf bytes.Buffer
 
 	records := []ImportRecord{
-		{CID: "bafyimported", ImportStatus: ImportStatusImported},
-		{CID: "bafyskipped", ImportStatus: ImportStatusSkipped},
+		{Index: 0, CID: "bafyimported", ImportStatus: ImportStatusImported},
+		{Index: 1, CID: "bafyskipped", ImportStatus: ImportStatusSkipped},
 	}
 
 	if err := WriteImportRecordsJSONL(&buf, records); err != nil {
@@ -25,8 +25,8 @@ func TestWriteImportRecordsJSONL(t *testing.T) {
 
 	got := buf.String()
 	want := strings.Join([]string{
-		`{"cid":"bafyimported","importStatus":"imported"}`,
-		`{"cid":"bafyskipped","importStatus":"skipped"}`,
+		`{"index":0,"cid":"bafyimported","importStatus":"imported"}`,
+		`{"index":1,"cid":"bafyskipped","importStatus":"skipped"}`,
 		"",
 	}, "\n")
 

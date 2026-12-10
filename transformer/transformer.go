@@ -51,8 +51,8 @@ func NewTransformer(debug bool, authors []string, schemaVersion string) *Transfo
 // It always tracks the total records it processes (non-duplicates after filtering).
 //
 //nolint:gocognit // Complexity is acceptable for concurrent pipeline stage
-func (t *Transformer) Transform(ctx context.Context, inputCh <-chan types.SourceItem, result *types.Result) (<-chan *corev1.Record, <-chan error) {
-	outputCh := make(chan *corev1.Record)
+func (t *Transformer) Transform(ctx context.Context, inputCh <-chan types.SourceItem, result *types.Result) (<-chan types.StagedRecord, <-chan error) {
+	outputCh := make(chan types.StagedRecord)
 	errCh := make(chan error)
 
 	go func() {
@@ -91,7 +91,7 @@ func (t *Transformer) Transform(ctx context.Context, inputCh <-chan types.Source
 
 				// Send transformed record to output channel
 				select {
-				case outputCh <- record:
+				case outputCh <- types.StagedRecord{Index: source.Index, Record: record}:
 				case <-ctx.Done():
 					return
 				}

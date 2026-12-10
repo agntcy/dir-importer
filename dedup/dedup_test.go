@@ -221,8 +221,8 @@ func TestFilterDuplicates_SkipsKnownDuplicate(t *testing.T) {
 		t.Fatalf("len(Records) = %d, want 1", len(result.Records))
 	}
 
-	if result.Records[0].CID != wantCID || result.Records[0].ImportStatus != types.ImportStatusSkipped {
-		t.Errorf("Records[0] = %+v, want CID %q status %q", result.Records[0], wantCID, types.ImportStatusSkipped)
+	if result.Records[0].Index != 0 || result.Records[0].CID != wantCID || result.Records[0].ImportStatus != types.ImportStatusSkipped {
+		t.Errorf("Records[0] = %+v, want index 0 CID %q status %q", result.Records[0], wantCID, types.ImportStatusSkipped)
 	}
 }
 
