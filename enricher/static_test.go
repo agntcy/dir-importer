@@ -243,7 +243,8 @@ func TestStaticEnricher_Enrich_StopsOnFirstError(t *testing.T) {
 	t.Parallel()
 
 	// Enrich closes its output after the first nil-data error so downstream
-	// stages get no further records from a degraded enricher.
+	// stages get no further records from a degraded enricher. The failed input
+	// still gets a row.
 	se := newStaticEnricherFixture(t)
 
 	in := make(chan types.StagedRecord, 2)
@@ -253,11 +254,16 @@ func TestStaticEnricher_Enrich_StopsOnFirstError(t *testing.T) {
 
 	close(in)
 
-	out, errCh := se.Enrich(context.Background(), in, &types.Result{})
+	result := &types.Result{}
+	out, errCh := se.Enrich(context.Background(), in, result)
 
 	records, errs := drainBoth(t, out, errCh)
 	if len(records) != 0 {
 		t.Errorf("got %d records, want 0 (Enrich should stop after first error)", len(records))
+	}
+
+	if len(result.Records) != 1 || result.Records[0].ImportStatus != types.ImportStatusFailed || result.Records[0].Error != "static enricher: record has nil data" || result.Records[0].CID != "" {
+		t.Errorf("Records = %+v, want one failed row without a CID", result.Records)
 	}
 
 	if len(errs) != 1 {

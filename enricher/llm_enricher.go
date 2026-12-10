@@ -102,11 +102,10 @@ func (e *LLMEnricher) Enrich(ctx context.Context, inputCh <-chan types.StagedRec
 				}
 
 				if err := e.enrichRecord(ctx, staged.Record.GetData()); err != nil {
-					result.Mu.Lock()
-					result.FailedCount++
-					result.Mu.Unlock()
+					err = fmt.Errorf("enrich record: %w", err)
+					result.RecordFailure(staged.Index, err)
 
-					errCh <- fmt.Errorf("enrich record: %w", err)
+					errCh <- err
 
 					return
 				}

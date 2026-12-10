@@ -163,8 +163,16 @@ func TestClientPusher_Push_ErrorContinues(t *testing.T) {
 		t.Errorf("Push calls = %d, want 2", calls)
 	}
 
-	if len(result.Records) != 1 || result.Records[0].Index != 1 || result.Records[0].CID != "ok" || result.Records[0].ImportStatus != types.ImportStatusImported {
-		t.Errorf("Records = %+v, want index 1 imported ok", result.Records)
+	if len(result.Records) != 2 {
+		t.Fatalf("len(Records) = %d, want 2", len(result.Records))
+	}
+
+	if result.Records[0] != (types.ImportRecord{Index: 0, ImportStatus: types.ImportStatusFailed, Error: "first push failed"}) {
+		t.Errorf("Records[0] = %+v, want index 0 failed", result.Records[0])
+	}
+
+	if result.Records[1] != (types.ImportRecord{Index: 1, CID: "ok", ImportStatus: types.ImportStatusImported}) {
+		t.Errorf("Records[1] = %+v, want index 1 imported ok", result.Records[1])
 	}
 }
 
@@ -229,6 +237,10 @@ func TestClientPusher_Push_SignErrorNonFatal(t *testing.T) {
 
 	if signErrors != 1 {
 		t.Errorf("sign errors = %d, want 1", signErrors)
+	}
+
+	if result.FailedCount != 1 {
+		t.Errorf("FailedCount = %d, want 1", result.FailedCount)
 	}
 
 	if len(result.Records) != 1 || result.Records[0].Index != 4 || result.Records[0].CID != "cid1" || result.Records[0].ImportStatus != types.ImportStatusImported {

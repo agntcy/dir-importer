@@ -196,12 +196,11 @@ func (m *mockTransformer) Transform(
 				result.Mu.Unlock()
 
 				if m.shouldFail {
-					result.Mu.Lock()
-					result.FailedCount++
-					result.Mu.Unlock()
+					err := errors.New("transform failed")
+					result.RecordFailure(source.Index, err)
 
 					select {
-					case errCh <- errors.New("transform failed"):
+					case errCh <- err:
 					case <-ctx.Done():
 						return
 					}
@@ -286,8 +285,11 @@ func (m *mockPusher) Push(ctx context.Context, inputCh <-chan types.StagedRecord
 			m.pushed = append(m.pushed, staged.Record)
 
 			if m.shouldFail {
+				err := errors.New("push failed")
+				result.RecordFailure(staged.Index, err)
+
 				select {
-				case errCh <- errors.New("push failed"):
+				case errCh <- err:
 				case <-ctx.Done():
 					return
 				}
@@ -486,8 +488,12 @@ func TestImporter_Run_TransformError(t *testing.T) {
 		t.Error("expected transform error")
 	}
 
-	if len(res.Records) != 0 {
-		t.Errorf("len(Records) = %d, want 0", len(res.Records))
+	if len(res.Records) != 1 {
+		t.Fatalf("len(Records) = %d, want 1", len(res.Records))
+	}
+
+	if rec := res.Records[0]; rec.Index != 0 || rec.ImportStatus != types.ImportStatusFailed || rec.Error != "transform failed" {
+		t.Errorf("Records[0] = %+v, want index 0 failed %q", rec, "transform failed")
 	}
 }
 
@@ -520,8 +526,14 @@ func TestImporter_Run_PushError(t *testing.T) {
 		t.Errorf("len(Errors) = %d, want 2", len(res.Errors))
 	}
 
-	if len(res.Records) != 0 {
-		t.Errorf("len(Records) = %d, want 0", len(res.Records))
+	if len(res.Records) != 2 {
+		t.Fatalf("len(Records) = %d, want 2", len(res.Records))
+	}
+
+	for i, rec := range res.Records {
+		if rec.Index != i || rec.ImportStatus != types.ImportStatusFailed || rec.Error != "push failed" {
+			t.Errorf("Records[%d] = %+v, want index %d failed %q", i, rec, i, "push failed")
+		}
 	}
 }
 

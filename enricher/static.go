@@ -57,11 +57,10 @@ func (se *StaticEnricher) Enrich(ctx context.Context, inputCh <-chan types.Stage
 
 				data := staged.Record.GetData()
 				if data == nil || data.Fields == nil {
-					result.Mu.Lock()
-					result.FailedCount++
-					result.Mu.Unlock()
+					err := errors.New("static enricher: record has nil data")
+					result.RecordFailure(staged.Index, err)
 
-					errCh <- errors.New("static enricher: record has nil data")
+					errCh <- err
 
 					return
 				}

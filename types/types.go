@@ -25,6 +25,8 @@ const (
 	// ImportStatusSkipped means an identical record already existed and was not pushed.
 	// The CID is that existing record.
 	ImportStatusSkipped ImportStatus = "skipped"
+	// ImportStatusFailed means this input produced no CID.
+	ImportStatusFailed ImportStatus = "failed"
 )
 
 // ImportRecord is one row of tabular import output.
@@ -32,8 +34,9 @@ const (
 // Index is the item's position in the fetched input, starting at 0.
 type ImportRecord struct {
 	Index        int          `json:"index"`
-	CID          string       `json:"cid"`
+	CID          string       `json:"cid,omitempty"`
 	ImportStatus ImportStatus `json:"importStatus"`
+	Error        string       `json:"error,omitempty"`
 }
 
 // StagedRecord is one OASF record moving through enrich and push,
@@ -52,9 +55,9 @@ type ImportResult struct {
 	Errors        []error
 	OutputDir     string
 	ImportedCIDs  []string
-	// Records holds one row per imported or skipped record, sorted by Index.
-	// Failed records are omitted because they have no CID. Decode errors that
-	// never became an input item are reported only in Errors.
+	// Records holds one row per imported, skipped, or failed record, sorted by Index.
+	// A failed row has no CID. Decode errors that never became an input item are
+	// reported only in Errors.
 	Records []ImportRecord
 }
 
@@ -103,8 +106,28 @@ type Result struct {
 	FailedCount   int
 	Errors        []error
 	ImportedCIDs  []string       // CIDs of successfully imported records
-	Records       []ImportRecord // Imported and skipped records, for tabular output
+	Records       []ImportRecord // Terminal rows, sorted by Index when the run finishes
 	Mu            sync.Mutex
+}
+
+// RecordFailure stores a failed row for index and increments FailedCount.
+func (r *Result) RecordFailure(index int, err error) {
+	if r == nil {
+		return
+	}
+
+	rec := ImportRecord{
+		Index:        index,
+		ImportStatus: ImportStatusFailed,
+	}
+	if err != nil {
+		rec.Error = err.Error()
+	}
+
+	r.Mu.Lock()
+	r.FailedCount++
+	r.Records = append(r.Records, rec)
+	r.Mu.Unlock()
 }
 
 // IncrementFailedCount increments the failed record count (thread-safe).
