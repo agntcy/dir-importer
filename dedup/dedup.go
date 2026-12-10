@@ -106,6 +106,7 @@ func (c *DuplicateChecker) FilterDuplicates(ctx context.Context, inputCh <-chan 
 
 					if cid != "" {
 						result.Records = append(result.Records, types.ImportRecord{
+							Index:        source.Index,
 							CID:          cid,
 							ImportStatus: types.ImportStatusSkipped,
 						})

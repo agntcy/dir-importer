@@ -41,6 +41,10 @@ func newStaticEnricherFixture(t *testing.T) *StaticEnricher {
 	return se
 }
 
+func stage(rec *corev1.Record) types.StagedRecord {
+	return types.StagedRecord{Record: rec}
+}
+
 func TestStaticEnricher_Enrich_HappyPath(t *testing.T) {
 	t.Parallel()
 
@@ -50,8 +54,8 @@ func TestStaticEnricher_Enrich_HappyPath(t *testing.T) {
 		fieldName: structpb.NewStringValue("agent-1"),
 	}}}
 
-	in := make(chan *corev1.Record, 1)
-	in <- rec
+	in := make(chan types.StagedRecord, 1)
+	in <- stage(rec)
 
 	close(in)
 
@@ -63,16 +67,16 @@ func TestStaticEnricher_Enrich_HappyPath(t *testing.T) {
 		t.Fatal("output channel closed before producing record")
 	}
 
-	if got != rec {
+	if got.Record != rec {
 		t.Errorf("output record should be the same pointer as input")
 	}
 
-	skills := got.GetData().GetFields()["skills"].GetListValue()
+	skills := got.Record.GetData().GetFields()["skills"].GetListValue()
 	if skills == nil || len(skills.GetValues()) != 1 {
 		t.Errorf("skills field not populated: %+v", skills)
 	}
 
-	domains := got.GetData().GetFields()["domains"].GetListValue()
+	domains := got.Record.GetData().GetFields()["domains"].GetListValue()
 	if domains == nil || len(domains.GetValues()) != 1 {
 		t.Errorf("domains field not populated: %+v", domains)
 	}
@@ -96,8 +100,8 @@ func TestStaticEnricher_Enrich_PreservesExistingFields(t *testing.T) {
 		"version": structpb.NewStringValue("1.0.0"),
 	}}}
 
-	in := make(chan *corev1.Record, 1)
-	in <- rec
+	in := make(chan types.StagedRecord, 1)
+	in <- stage(rec)
 
 	close(in)
 
@@ -106,11 +110,11 @@ func TestStaticEnricher_Enrich_PreservesExistingFields(t *testing.T) {
 	drainErrCh(errCh)
 
 	got := <-out
-	if got.GetData().GetFields()[fieldName].GetStringValue() != "preserve-me" {
+	if got.Record.GetData().GetFields()[fieldName].GetStringValue() != "preserve-me" {
 		t.Error("name field was clobbered")
 	}
 
-	if got.GetData().GetFields()["version"].GetStringValue() != "1.0.0" {
+	if got.Record.GetData().GetFields()["version"].GetStringValue() != "1.0.0" {
 		t.Error("version field was clobbered")
 	}
 }
@@ -120,8 +124,8 @@ func TestStaticEnricher_Enrich_NilData_Errors(t *testing.T) {
 
 	se := newStaticEnricherFixture(t)
 
-	in := make(chan *corev1.Record, 1)
-	in <- &corev1.Record{Data: nil}
+	in := make(chan types.StagedRecord, 1)
+	in <- stage(&corev1.Record{Data: nil})
 
 	close(in)
 
@@ -149,8 +153,8 @@ func TestStaticEnricher_Enrich_NilFields_Errors(t *testing.T) {
 	// a Fields map the static skills/domains have nowhere to land.
 	se := newStaticEnricherFixture(t)
 
-	in := make(chan *corev1.Record, 1)
-	in <- &corev1.Record{Data: &structpb.Struct{Fields: nil}}
+	in := make(chan types.StagedRecord, 1)
+	in <- stage(&corev1.Record{Data: &structpb.Struct{Fields: nil}})
 
 	close(in)
 
@@ -174,9 +178,9 @@ func TestStaticEnricher_Enrich_MultipleRecords(t *testing.T) {
 
 	const n = 5
 
-	in := make(chan *corev1.Record, n)
+	in := make(chan types.StagedRecord, n)
 	for range n {
-		in <- &corev1.Record{Data: &structpb.Struct{Fields: map[string]*structpb.Value{}}}
+		in <- stage(&corev1.Record{Data: &structpb.Struct{Fields: map[string]*structpb.Value{}}})
 	}
 
 	close(in)
@@ -190,7 +194,7 @@ func TestStaticEnricher_Enrich_MultipleRecords(t *testing.T) {
 	for rec := range out {
 		got++
 
-		if rec.GetData().GetFields()["skills"].GetListValue() == nil {
+		if rec.Record.GetData().GetFields()["skills"].GetListValue() == nil {
 			t.Errorf("record %d missing skills", got)
 		}
 	}
@@ -205,7 +209,7 @@ func TestStaticEnricher_Enrich_ContextCancellation(t *testing.T) {
 
 	se := newStaticEnricherFixture(t)
 
-	in := make(chan *corev1.Record)
+	in := make(chan types.StagedRecord)
 
 	ctx, cancel := context.WithCancel(context.Background())
 
@@ -242,10 +246,10 @@ func TestStaticEnricher_Enrich_StopsOnFirstError(t *testing.T) {
 	// stages get no further records from a degraded enricher.
 	se := newStaticEnricherFixture(t)
 
-	in := make(chan *corev1.Record, 2)
-	in <- &corev1.Record{Data: nil} // bad first
+	in := make(chan types.StagedRecord, 2)
+	in <- stage(&corev1.Record{Data: nil}) // bad first
 
-	in <- &corev1.Record{Data: &structpb.Struct{Fields: map[string]*structpb.Value{}}}
+	in <- stage(&corev1.Record{Data: &structpb.Struct{Fields: map[string]*structpb.Value{}}})
 
 	close(in)
 
@@ -281,8 +285,8 @@ func TestNewStaticEnricher_AssignsCallerSuppliedEntries(t *testing.T) {
 		fieldName: structpb.NewStringValue("agent-1"),
 	}}}
 
-	in := make(chan *corev1.Record, 1)
-	in <- rec
+	in := make(chan types.StagedRecord, 1)
+	in <- stage(rec)
 
 	close(in)
 
@@ -291,7 +295,7 @@ func TestNewStaticEnricher_AssignsCallerSuppliedEntries(t *testing.T) {
 
 	got := <-out
 
-	skills := got.GetData().GetFields()["skills"].GetListValue().GetValues()
+	skills := got.Record.GetData().GetFields()["skills"].GetListValue().GetValues()
 	if len(skills) != 2 {
 		t.Fatalf("skills: got %d entries, want 2", len(skills))
 	}
@@ -301,7 +305,7 @@ func TestNewStaticEnricher_AssignsCallerSuppliedEntries(t *testing.T) {
 		t.Errorf("skills[0] = %+v", first)
 	}
 
-	domains := got.GetData().GetFields()["domains"].GetListValue().GetValues()
+	domains := got.Record.GetData().GetFields()["domains"].GetListValue().GetValues()
 	if len(domains) != 1 {
 		t.Fatalf("domains: got %d entries, want 1", len(domains))
 	}
@@ -328,8 +332,8 @@ func TestNewStaticEnricher_NilInputs_ProduceEmptyLists(t *testing.T) {
 		"domains": structpb.NewStringValue("stale"),
 	}}}
 
-	in := make(chan *corev1.Record, 1)
-	in <- rec
+	in := make(chan types.StagedRecord, 1)
+	in <- stage(rec)
 
 	close(in)
 
@@ -338,7 +342,7 @@ func TestNewStaticEnricher_NilInputs_ProduceEmptyLists(t *testing.T) {
 
 	got := <-out
 
-	skills := got.GetData().GetFields()["skills"].GetListValue()
+	skills := got.Record.GetData().GetFields()["skills"].GetListValue()
 	if skills == nil {
 		t.Fatal("skills field should be a list value, got nil")
 	}
@@ -347,7 +351,7 @@ func TestNewStaticEnricher_NilInputs_ProduceEmptyLists(t *testing.T) {
 		t.Errorf("skills should be empty, got %d entries", len(skills.GetValues()))
 	}
 
-	domains := got.GetData().GetFields()["domains"].GetListValue()
+	domains := got.Record.GetData().GetFields()["domains"].GetListValue()
 	if domains == nil {
 		t.Fatal("domains field should be a list value, got nil")
 	}
@@ -377,8 +381,8 @@ func TestNewStaticEnricher_OmitsEmptyNameAndZeroID(t *testing.T) {
 
 	rec := &corev1.Record{Data: &structpb.Struct{Fields: map[string]*structpb.Value{}}}
 
-	in := make(chan *corev1.Record, 1)
-	in <- rec
+	in := make(chan types.StagedRecord, 1)
+	in <- stage(rec)
 
 	close(in)
 
@@ -386,7 +390,7 @@ func TestNewStaticEnricher_OmitsEmptyNameAndZeroID(t *testing.T) {
 	drainErrCh(errCh)
 
 	got := <-out
-	skills := got.GetData().GetFields()["skills"].GetListValue().GetValues()
+	skills := got.Record.GetData().GetFields()["skills"].GetListValue().GetValues()
 
 	first := skills[0].GetStructValue().GetFields()
 	if _, ok := first["id"]; ok {
@@ -411,7 +415,7 @@ func drainErrCh(errCh <-chan error) {
 // drainBoth reads concurrently from both channels until they close. Both must
 // be drained in parallel: the StaticEnricher uses unbuffered channels and a
 // serialized drain deadlocks if the producer has a record and an error to send.
-func drainBoth(t *testing.T, out <-chan *corev1.Record, errCh <-chan error) ([]*corev1.Record, []error) {
+func drainBoth(t *testing.T, out <-chan types.StagedRecord, errCh <-chan error) ([]*corev1.Record, []error) {
 	t.Helper()
 
 	type pair struct {
@@ -423,7 +427,7 @@ func drainBoth(t *testing.T, out <-chan *corev1.Record, errCh <-chan error) ([]*
 
 	go func() {
 		for r := range out {
-			results <- pair{rec: r}
+			results <- pair{rec: r.Record}
 		}
 	}()
 

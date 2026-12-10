@@ -145,6 +145,7 @@ func (m *mockDedupByName) FilterDuplicates(
 					result.TotalRecords++
 					result.SkippedCount++
 					result.Records = append(result.Records, types.ImportRecord{
+						Index:        s.Index,
 						CID:          "skipped-" + name,
 						ImportStatus: types.ImportStatusSkipped,
 					})
@@ -173,8 +174,8 @@ func (m *mockTransformer) Transform(
 	ctx context.Context,
 	inputCh <-chan types.SourceItem,
 	result *types.Result,
-) (<-chan *corev1.Record, <-chan error) {
-	out := make(chan *corev1.Record)
+) (<-chan types.StagedRecord, <-chan error) {
+	out := make(chan types.StagedRecord)
 	errCh := make(chan error)
 
 	go func() {
@@ -222,7 +223,7 @@ func (m *mockTransformer) Transform(
 				}
 
 				select {
-				case out <- rec:
+				case out <- types.StagedRecord{Index: source.Index, Record: rec}:
 				case <-ctx.Done():
 					return
 				}
@@ -237,10 +238,10 @@ type mockEnricher struct{}
 
 func (mockEnricher) Enrich(
 	ctx context.Context,
-	inputCh <-chan *corev1.Record,
+	inputCh <-chan types.StagedRecord,
 	_ *types.Result,
-) (<-chan *corev1.Record, <-chan error) {
-	out := make(chan *corev1.Record)
+) (<-chan types.StagedRecord, <-chan error) {
+	out := make(chan types.StagedRecord)
 	errCh := make(chan error)
 
 	go func() {
@@ -251,13 +252,13 @@ func (mockEnricher) Enrich(
 			select {
 			case <-ctx.Done():
 				return
-			case r, ok := <-inputCh:
+			case staged, ok := <-inputCh:
 				if !ok {
 					return
 				}
 
 				select {
-				case out <- r:
+				case out <- staged:
 				case <-ctx.Done():
 					return
 				}
@@ -273,7 +274,7 @@ type mockPusher struct {
 	pushed     []*corev1.Record
 }
 
-func (m *mockPusher) Push(ctx context.Context, inputCh <-chan *corev1.Record) (<-chan *corev1.RecordRef, <-chan error) {
+func (m *mockPusher) Push(ctx context.Context, inputCh <-chan types.StagedRecord, result *types.Result) (<-chan *corev1.RecordRef, <-chan error) {
 	refCh := make(chan *corev1.RecordRef)
 	errCh := make(chan error)
 
@@ -281,8 +282,8 @@ func (m *mockPusher) Push(ctx context.Context, inputCh <-chan *corev1.Record) (<
 		defer close(refCh)
 		defer close(errCh)
 
-		for r := range inputCh {
-			m.pushed = append(m.pushed, r)
+		for staged := range inputCh {
+			m.pushed = append(m.pushed, staged.Record)
 
 			if m.shouldFail {
 				select {
@@ -291,6 +292,16 @@ func (m *mockPusher) Push(ctx context.Context, inputCh <-chan *corev1.Record) (<
 					return
 				}
 			} else {
+				result.Mu.Lock()
+				result.ImportedCount++
+				result.ImportedCIDs = append(result.ImportedCIDs, "bafytestcid")
+				result.Records = append(result.Records, types.ImportRecord{
+					Index:        staged.Index,
+					CID:          "bafytestcid",
+					ImportStatus: types.ImportStatusImported,
+				})
+				result.Mu.Unlock()
+
 				select {
 				case refCh <- &corev1.RecordRef{Cid: "bafytestcid"}:
 				case <-ctx.Done():
@@ -474,6 +485,10 @@ func TestImporter_Run_TransformError(t *testing.T) {
 	if len(res.Errors) == 0 {
 		t.Error("expected transform error")
 	}
+
+	if len(res.Records) != 0 {
+		t.Errorf("len(Records) = %d, want 0", len(res.Records))
+	}
 }
 
 func TestImporter_Run_PushError(t *testing.T) {
@@ -503,6 +518,10 @@ func TestImporter_Run_PushError(t *testing.T) {
 
 	if len(res.Errors) != 2 {
 		t.Errorf("len(Errors) = %d, want 2", len(res.Errors))
+	}
+
+	if len(res.Records) != 0 {
+		t.Errorf("len(Records) = %d, want 0", len(res.Records))
 	}
 }
 
@@ -551,29 +570,22 @@ func TestImporter_Run_WithDuplicateChecker(t *testing.T) {
 		t.Errorf("TotalRecords %d != skipped+imported+failed = %d", res.TotalRecords, expected)
 	}
 
-	var imported, skipped int
-
-	for _, rec := range res.Records {
-		switch rec.ImportStatus {
-		case types.ImportStatusImported:
-			imported++
-
-			if rec.CID != "bafytestcid" {
-				t.Errorf("imported CID = %q, want bafytestcid", rec.CID)
-			}
-		case types.ImportStatusSkipped:
-			skipped++
-
-			if rec.CID != "skipped-item2" && rec.CID != "skipped-item4" {
-				t.Errorf("skipped CID = %q, want skipped-item2 or skipped-item4", rec.CID)
-			}
-		default:
-			t.Errorf("importStatus = %q, want imported or skipped", rec.ImportStatus)
-		}
+	want := []types.ImportRecord{
+		{Index: 0, CID: "bafytestcid", ImportStatus: types.ImportStatusImported},
+		{Index: 1, CID: "skipped-item2", ImportStatus: types.ImportStatusSkipped},
+		{Index: 2, CID: "bafytestcid", ImportStatus: types.ImportStatusImported},
+		{Index: 3, CID: "skipped-item4", ImportStatus: types.ImportStatusSkipped},
+		{Index: 4, CID: "bafytestcid", ImportStatus: types.ImportStatusImported},
 	}
 
-	if imported != 3 || skipped != 2 {
-		t.Errorf("Records imported=%d skipped=%d, want 3 imported and 2 skipped", imported, skipped)
+	if len(res.Records) != len(want) {
+		t.Fatalf("len(Records) = %d, want %d", len(res.Records), len(want))
+	}
+
+	for i, rec := range res.Records {
+		if rec != want[i] {
+			t.Errorf("Records[%d] = %+v, want %+v", i, rec, want[i])
+		}
 	}
 }
 
@@ -763,11 +775,11 @@ func TestWriteRecords_OneFilePerRecord(t *testing.T) {
 	r1 := recordWithFields(map[string]string{fieldName: "server1", "version": "1.0.0"})
 	r2 := recordWithFields(map[string]string{fieldName: "server2", "version": "2.0.0"})
 
-	ch := make(chan *corev1.Record, 2)
+	ch := make(chan types.StagedRecord, 2)
 
-	ch <- r1
+	ch <- types.StagedRecord{Index: 0, Record: r1}
 
-	ch <- r2
+	ch <- types.StagedRecord{Index: 1, Record: r2}
 
 	close(ch)
 
@@ -819,11 +831,11 @@ func TestWriteRecords_IdenticalRecordsDeduplicate(t *testing.T) {
 
 	r := recordWithFields(map[string]string{fieldName: "same", "version": "1.0.0"})
 
-	ch := make(chan *corev1.Record, 2)
+	ch := make(chan types.StagedRecord, 2)
 
-	ch <- r
+	ch <- types.StagedRecord{Index: 0, Record: r}
 
-	ch <- r
+	ch <- types.StagedRecord{Index: 1, Record: r}
 
 	close(ch)
 
@@ -860,11 +872,11 @@ func TestWriteRecords_DistinctRecordsDistinctFilenames(t *testing.T) {
 		t.Fatalf("test setup: distinct records produced identical CIDs (%q)", r1.GetCid())
 	}
 
-	ch := make(chan *corev1.Record, 2)
+	ch := make(chan types.StagedRecord, 2)
 
-	ch <- r1
+	ch <- types.StagedRecord{Index: 0, Record: r1}
 
-	ch <- r2
+	ch <- types.StagedRecord{Index: 1, Record: r2}
 
 	close(ch)
 
@@ -898,13 +910,13 @@ func TestWriteRecords_SkipsNilRecords(t *testing.T) {
 
 	dir := filepath.Join(t.TempDir(), "out")
 
-	ch := make(chan *corev1.Record, 3)
+	ch := make(chan types.StagedRecord, 3)
 
-	ch <- nil
+	ch <- types.StagedRecord{Index: 0}
 
-	ch <- recordWithFields(map[string]string{fieldName: "kept"})
+	ch <- types.StagedRecord{Index: 1, Record: recordWithFields(map[string]string{fieldName: "kept"})}
 
-	ch <- nil
+	ch <- types.StagedRecord{Index: 2}
 
 	close(ch)
 
@@ -1005,9 +1017,9 @@ func TestWriteRecords_RecordWithoutDataErrors(t *testing.T) {
 
 	dir := filepath.Join(t.TempDir(), "out")
 
-	ch := make(chan *corev1.Record, 1)
+	ch := make(chan types.StagedRecord, 1)
 
-	ch <- &corev1.Record{}
+	ch <- types.StagedRecord{Record: &corev1.Record{}}
 
 	close(ch)
 
@@ -1033,7 +1045,7 @@ func TestWriteRecords_MkdirFails(t *testing.T) {
 
 	bad := filepath.Join(notADir, "out")
 
-	ch := make(chan *corev1.Record)
+	ch := make(chan types.StagedRecord)
 	close(ch)
 
 	err := writeRecords(bad, ch)
@@ -1078,8 +1090,8 @@ func TestWriteRecords_StripsImportDebugFields(t *testing.T) {
 		t.Fatal("test setup: expected CID is empty")
 	}
 
-	ch := make(chan *corev1.Record, 1)
-	ch <- r
+	ch := make(chan types.StagedRecord, 1)
+	ch <- types.StagedRecord{Record: r}
 
 	close(ch)
 
