@@ -23,7 +23,7 @@ const (
 	// ImportStatusImported means the record was pushed during this run.
 	ImportStatusImported ImportStatus = "imported"
 	// ImportStatusSkipped means an identical record already existed and was not pushed.
-	// The CID is that existing record.
+	// The CID is that existing record, and it may be empty.
 	ImportStatusSkipped ImportStatus = "skipped"
 	// ImportStatusFailed means this input produced no CID.
 	ImportStatusFailed ImportStatus = "failed"
