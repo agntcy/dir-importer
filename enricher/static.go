@@ -60,9 +60,13 @@ func (se *StaticEnricher) Enrich(ctx context.Context, inputCh <-chan types.Stage
 					err := errors.New("static enricher: record has nil data")
 					result.RecordFailure(staged.Index, err)
 
-					errCh <- err
+					select {
+					case errCh <- err:
+					case <-ctx.Done():
+						return
+					}
 
-					return
+					continue
 				}
 
 				data.Fields["skills"] = structpb.NewListValue(se.skills)
