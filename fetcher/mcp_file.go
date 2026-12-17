@@ -85,7 +85,7 @@ func emitServersFromFile(
 
 	raw = bytes.TrimPrefix(raw, []byte("\xef\xbb\xbf")) // UTF-8 BOM
 
-	servers, err := decodeServerResponses(raw)
+	servers, err := decodeMCPFileServers(raw)
 	if err != nil {
 		sendStructErr(ctx, errCh, fmt.Errorf("%s%w", where, err))
 
@@ -102,14 +102,36 @@ func emitServersFromFile(
 		select {
 		case <-ctx.Done():
 			return true
-		case outputCh <- types.MCPSourceItem(srv):
+		case outputCh <- types.MCPSourceItemRaw(srv.resp, srv.raw):
 		}
 	}
 
 	return false
 }
 
+// mcpFileServer is one decoded server: the typed value plus its raw JSON object.
+type mcpFileServer struct {
+	resp mcpapiv0.ServerResponse
+	raw  json.RawMessage
+}
+
 func decodeServerResponses(raw []byte) ([]mcpapiv0.ServerResponse, error) {
+	servers, err := decodeMCPFileServers(raw)
+	if err != nil {
+		return nil, err
+	}
+
+	out := make([]mcpapiv0.ServerResponse, 0, len(servers))
+	for _, s := range servers {
+		out = append(out, s.resp)
+	}
+
+	return out, nil
+}
+
+// decodeMCPFileServers decodes the file keeping each server's raw JSON object,
+// so the artifact can be built without the typed struct's zero values.
+func decodeMCPFileServers(raw []byte) ([]mcpFileServer, error) {
 	raw = bytes.TrimSpace(raw)
 	if len(raw) == 0 {
 		return nil, errors.New("file is empty")
@@ -122,13 +144,21 @@ func decodeServerResponses(raw []byte) ([]mcpapiv0.ServerResponse, error) {
 			return nil, fmt.Errorf("decode JSON array: %w", err)
 		}
 
-		out := make([]mcpapiv0.ServerResponse, 0, len(batch))
-		for _, item := range batch {
+		var rawBatch []struct {
+			Server json.RawMessage `json:"server"`
+		}
+		if err := json.Unmarshal(raw, &rawBatch); err != nil {
+			return nil, fmt.Errorf("decode JSON array: %w", err)
+		}
+
+		out := make([]mcpFileServer, 0, len(batch))
+
+		for i, item := range batch {
 			if item.Server.Name == "" {
 				continue
 			}
 
-			out = append(out, item)
+			out = append(out, mcpFileServer{resp: item, raw: rawBatch[i].Server})
 		}
 
 		if len(out) == 0 {
@@ -141,7 +171,7 @@ func decodeServerResponses(raw []byte) ([]mcpapiv0.ServerResponse, error) {
 	// Single JSON object: bare ServerJSON only (registry server.json shape)
 	var bare mcpapiv0.ServerJSON
 	if err := json.Unmarshal(raw, &bare); err == nil && bare.Name != "" {
-		return []mcpapiv0.ServerResponse{{Server: bare}}, nil
+		return []mcpFileServer{{resp: mcpapiv0.ServerResponse{Server: bare}, raw: json.RawMessage(raw)}}, nil
 	}
 
 	return nil, errors.New("could not parse file as JSON array of servers or bare server.json")

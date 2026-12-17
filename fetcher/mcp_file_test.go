@@ -262,3 +262,21 @@ func TestMCPFileFetcher_Fetch_DecodeError(t *testing.T) {
 		t.Fatalf("expected decode error, got %v", errs)
 	}
 }
+
+func TestDecodeMCPFileServers_KeepsRawServer(t *testing.T) {
+	t.Parallel()
+
+	bare := `{"name":"a/b","version":"1","x-extra":true}`
+
+	got, err := decodeMCPFileServers([]byte(bare))
+	if err != nil || len(got) != 1 || string(got[0].raw) != bare {
+		t.Fatalf("bare: raw=%v err=%v", got, err)
+	}
+
+	arr := `[{"server":{"name":"a/b","x-extra":true},"_meta":{}}]`
+
+	got, err = decodeMCPFileServers([]byte(arr))
+	if err != nil || len(got) != 1 || string(got[0].raw) != `{"name":"a/b","x-extra":true}` {
+		t.Fatalf("array: raw=%v err=%v", got, err)
+	}
+}

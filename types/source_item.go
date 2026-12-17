@@ -4,6 +4,7 @@
 package types
 
 import (
+	"encoding/json"
 	"fmt"
 	"strings"
 
@@ -31,9 +32,12 @@ const (
 // SourceItem.Kind selects which field is valid.
 // Index is the item's position in the fetched input, assigned once before dedup.
 type SourceItem struct {
-	Index   int
-	Kind    SourceKind
-	MCP     mcpapiv0.ServerResponse
+	Index int
+	Kind  SourceKind
+	MCP   mcpapiv0.ServerResponse
+	// MCPRaw is the server JSON object exactly as read from a file. When set,
+	// it is the source of the artifact; MCP stays for name, version and filters.
+	MCPRaw  json.RawMessage
 	A2A     *structpb.Struct
 	Skill   *structpb.Struct
 	OASF    *structpb.Struct
@@ -46,6 +50,11 @@ type SourceItem struct {
 // MCPSourceItem wraps an MCP server response for the pipeline.
 func MCPSourceItem(s mcpapiv0.ServerResponse) SourceItem {
 	return SourceItem{Kind: SourceKindMCP, MCP: s}
+}
+
+// MCPSourceItemRaw wraps an MCP server response together with its raw server JSON.
+func MCPSourceItemRaw(s mcpapiv0.ServerResponse, raw json.RawMessage) SourceItem {
+	return SourceItem{Kind: SourceKindMCP, MCP: s, MCPRaw: raw}
 }
 
 // A2ASourceItem wraps an AgentCard as structpb.Struct for the pipeline.
