@@ -50,7 +50,8 @@ func TestConvertAICatalogToOASF_EmbedsDocument(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, "Example", decoded.GetName())
 	assert.Equal(t, defaultCatalogVersion, decoded.GetVersion())
-	assert.Equal(t, "1.0.0", decoded.GetSchemaVersion())
+	// The integration/ai_catalog module first appears in schema 1.2.0.
+	assert.Equal(t, "1.2.0", decoded.GetSchemaVersion())
 	assert.Equal(t, []string{"Ada"}, decoded.GetAuthors())
 	assert.Equal(t, "AI Catalog published by Example", decoded.GetDescription())
 	_, err = time.Parse(time.RFC3339, decoded.GetCreatedAt())
@@ -60,6 +61,8 @@ func TestConvertAICatalogToOASF_EmbedsDocument(t *testing.T) {
 	module := decoded.GetModules()[0]
 	assert.Equal(t, aiCatalogModuleName, module.GetName())
 	assert.Equal(t, "1.0", module.GetData()["spec_version"])
+	assert.Equal(t, []any{"sha256:ab"}, module.GetData()["entry_digests"])
+	assert.NotContains(t, module.GetData(), "entry_types")
 	assert.Equal(t, catalogv1.CatalogMediaType, module.GetArtifactMediaType())
 
 	artifact := moduleArtifact(t, record)
@@ -100,6 +103,46 @@ func TestConvertAICatalogToOASF_UsesHostIdentifier(t *testing.T) {
 	assert.Equal(t, "https://example.com", decoded.GetName())
 	assert.Equal(t, []string{defaultCatalogAuthor}, decoded.GetAuthors())
 	assert.Equal(t, "1.2", decoded.GetModules()[0].GetData()["spec_version"])
+	assert.NotContains(t, decoded.GetModules()[0].GetData(), "entry_types")
+	assert.NotContains(t, decoded.GetModules()[0].GetData(), "entry_digests")
+}
+
+func TestConvertAICatalogToOASF_IndexesDistinctEntryDigests(t *testing.T) {
+	t.Parallel()
+
+	doc := catalogDocument(t, `{
+		"specVersion": "1.0",
+		"host": {"identifier": "https://example.com"},
+		"entries": [
+			{"identifier": "a", "type": "t", "digest": "sha256:bb"},
+			{"identifier": "b", "type": "t"},
+			{"identifier": "c", "type": "t", "digest": "sha256:aa"},
+			{"identifier": "d", "type": "t", "digest": "sha256:bb"}
+		]
+	}`)
+
+	record, err := NewTransformer(false, nil, "1.0.0").convertAICatalogToOASF(doc, "")
+	require.NoError(t, err)
+
+	decoded, err := record.Decode()
+	require.NoError(t, err)
+	assert.Equal(t, []any{"sha256:bb", "sha256:aa"}, decoded.GetModules()[0].GetData()["entry_digests"])
+}
+
+func TestCatalogSchemaVersion(t *testing.T) {
+	t.Parallel()
+
+	for configured, want := range map[string]string{
+		"":          "1.2.0",
+		"1.0.0":     "1.2.0",
+		"1.1.0":     "1.2.0",
+		"1.2.0-dev": "1.2.0",
+		"1.2.0":     "1.2.0",
+		"1.3.0":     "1.3.0",
+		"not-a-ver": "1.2.0",
+	} {
+		assert.Equal(t, want, catalogSchemaVersion(configured), configured)
+	}
 }
 
 func TestConvertAICatalogToOASF_RequiresHost(t *testing.T) {

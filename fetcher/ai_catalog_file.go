@@ -129,7 +129,7 @@ func decodeCatalog(raw []byte) (*structpb.Struct, error) {
 }
 
 // validateCatalogDocument checks raw against the AI Catalog specification.
-// The SDK accepts spec major 0; this importer only imports 1.x.
+// The importer takes the current 0.9 and any 1.x; other 0.x drafts are refused.
 func validateCatalogDocument(raw []byte) error {
 	parsed, err := catalog.Parse(raw)
 	if err != nil {
@@ -166,7 +166,7 @@ func catalogConformanceError(result validate.Result) error {
 // supportedCatalogSpec reports whether version is a 1.x spec version written as major.minor.
 func supportedCatalogSpec(version string) bool {
 	major, minor, ok := strings.Cut(version, ".")
-	if !ok || major != "1" || minor == "" || strings.Contains(minor, ".") {
+	if !ok || minor == "" || strings.Contains(minor, ".") || (major != "1" && version != "0.9") {
 		return false
 	}
 

@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/Masterminds/semver/v3"
 	catalogv1 "github.com/agntcy/dir/api/catalog/v1"
 	corev1 "github.com/agntcy/dir/api/core/v1"
 	"google.golang.org/protobuf/types/known/structpb"
@@ -26,6 +27,9 @@ const (
 	// defaultCatalogAuthor is used when the importer was not given authors.
 	defaultCatalogAuthor = "Unknown"
 )
+
+// aiCatalogSince is the first OASF schema version with the integration/ai_catalog module.
+var aiCatalogSince = semver.MustParse("1.2.0")
 
 // convertAICatalogToOASF builds one OASF record for one AI Catalog document.
 // The document is stored in the integration/ai_catalog module artifact.
@@ -49,19 +53,24 @@ func (t *Transformer) convertAICatalogToOASF(doc *structpb.Struct, fallback stri
 
 	sum := sha256.Sum256(canonical)
 
+	moduleData := map[string]any{
+		"spec_version": structString(doc, "specVersion"),
+	}
+	if digests := catalogEntryDigests(doc); len(digests) > 0 {
+		moduleData["entry_digests"] = digests
+	}
+
 	data, err := structpb.NewStruct(map[string]any{
 		"name":           name,
 		"version":        defaultCatalogVersion,
-		"schema_version": t.schemaVersion,
+		"schema_version": catalogSchemaVersion(t.schemaVersion),
 		"description":    "AI Catalog published by " + name,
 		"authors":        catalogAuthors(t.authors),
 		"created_at":     time.Now().UTC().Format(time.RFC3339),
 		"modules": []any{
 			map[string]any{
 				"name": aiCatalogModuleName,
-				"data": map[string]any{
-					"spec_version": structString(doc, "specVersion"),
-				},
+				"data": moduleData,
 				"artifact": map[string]any{
 					"media_type": catalogv1.CatalogMediaType,
 					"digest":     "sha256:" + hex.EncodeToString(sum[:]),
@@ -134,4 +143,33 @@ func catalogAuthors(authors []string) []any {
 	}
 
 	return out
+}
+
+// catalogSchemaVersion returns the configured schema version, or the first one with the
+// integration/ai_catalog module when the configured one predates it or does not parse.
+func catalogSchemaVersion(configured string) string {
+	if v, err := semver.NewVersion(configured); err == nil && !v.LessThan(aiCatalogSince) {
+		return configured
+	}
+
+	return aiCatalogSince.Original()
+}
+
+// catalogEntryDigests returns the distinct non-empty entry digests in document order.
+func catalogEntryDigests(doc *structpb.Struct) []any {
+	var digests []any
+
+	seen := map[string]bool{}
+
+	for _, entry := range doc.GetFields()["entries"].GetListValue().GetValues() {
+		digest := structString(entry.GetStructValue(), "digest")
+		if digest == "" || seen[digest] {
+			continue
+		}
+
+		seen[digest] = true
+		digests = append(digests, digest)
+	}
+
+	return digests
 }

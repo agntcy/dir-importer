@@ -242,3 +242,11 @@ func collectCatalog(t *testing.T, fetch *aiCatalogFileFetcher) ([]types.SourceIt
 
 	return items, errs
 }
+
+func TestSupportedCatalogSpec(t *testing.T) {
+	for version, want := range map[string]bool{"0.9": true, "1.0": true, "1.12": true, "0.1": false, "2.0": false, "1": false, "1.0.1": false} {
+		if got := supportedCatalogSpec(version); got != want {
+			t.Errorf("supportedCatalogSpec(%q) = %v, want %v", version, got, want)
+		}
+	}
+}
