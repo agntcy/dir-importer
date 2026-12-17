@@ -89,6 +89,7 @@ func emitCatalogFile(
 	}
 
 	item := types.AICatalogSourceItem(doc)
+	item.CatalogRaw = bytes.TrimPrefix(raw, []byte("\xef\xbb\xbf"))
 	item.FallbackName = strings.TrimSuffix(filepath.Base(name), filepath.Ext(name))
 
 	select {

@@ -5,6 +5,7 @@ package transformer
 
 import (
 	"crypto/sha256"
+	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
 	"testing"
@@ -43,7 +44,7 @@ func TestConvertAICatalogToOASF_EmbedsDocument(t *testing.T) {
 	}`
 	doc := catalogDocument(t, raw)
 
-	record, err := NewTransformer(false, []string{"Ada"}, "1.0.0").convertAICatalogToOASF(doc, "")
+	record, err := NewTransformer(false, []string{"Ada"}, "1.0.0").convertAICatalogToOASF(doc, []byte(raw), "")
 	require.NoError(t, err)
 
 	decoded, err := record.Decode()
@@ -65,16 +66,19 @@ func TestConvertAICatalogToOASF_EmbedsDocument(t *testing.T) {
 	assert.NotContains(t, module.GetData(), "entry_types")
 	assert.Equal(t, catalogv1.CatalogMediaType, module.GetArtifactMediaType())
 
+	// The artifact embeds the document's bytes as published, and its digest and size are theirs.
 	artifact := moduleArtifact(t, record)
-	stored := artifact.GetFields()["json"].GetStructValue()
-	require.NotNil(t, stored)
+	assert.NotContains(t, artifact.GetFields(), "json")
 
-	canonical, err := json.Marshal(stored.AsMap())
+	embedded, err := base64.StdEncoding.DecodeString(artifact.GetFields()["data"].GetStringValue())
 	require.NoError(t, err)
+	assert.Equal(t, raw, string(embedded))
 
-	sum := sha256.Sum256(canonical)
+	sum := sha256.Sum256([]byte(raw))
 	assert.Equal(t, "sha256:"+hex.EncodeToString(sum[:]), artifact.GetFields()["digest"].GetStringValue())
-	assert.Equal(t, len(canonical), int(artifact.GetFields()["size"].GetNumberValue()))
+	assert.Equal(t, len(raw), int(artifact.GetFields()["size"].GetNumberValue()))
+
+	stored := catalogDocument(t, string(embedded))
 
 	assert.Equal(t, "1.0", stored.GetFields()["specVersion"].GetStringValue())
 	entries := stored.GetFields()["entries"].GetListValue().GetValues()
@@ -95,7 +99,7 @@ func TestConvertAICatalogToOASF_UsesHostIdentifier(t *testing.T) {
 		"host": {"displayName": "", "identifier": "https://example.com"}
 	}`)
 
-	record, err := NewTransformer(false, nil, "1.0.0").convertAICatalogToOASF(doc, "")
+	record, err := NewTransformer(false, nil, "1.0.0").convertAICatalogToOASF(doc, nil, "")
 	require.NoError(t, err)
 
 	decoded, err := record.Decode()
@@ -121,7 +125,7 @@ func TestConvertAICatalogToOASF_IndexesDistinctEntryDigests(t *testing.T) {
 		]
 	}`)
 
-	record, err := NewTransformer(false, nil, "1.0.0").convertAICatalogToOASF(doc, "")
+	record, err := NewTransformer(false, nil, "1.0.0").convertAICatalogToOASF(doc, nil, "")
 	require.NoError(t, err)
 
 	decoded, err := record.Decode()
@@ -145,12 +149,28 @@ func TestCatalogSchemaVersion(t *testing.T) {
 	}
 }
 
+func TestConvertAICatalogToOASF_EncodesADocumentWithoutRawBytes(t *testing.T) {
+	t.Parallel()
+
+	doc := catalogDocument(t, `{"specVersion": "1.0", "host": {"identifier": "https://example.com"}, "entries": []}`)
+
+	record, err := NewTransformer(false, nil, "").convertAICatalogToOASF(doc, nil, "")
+	require.NoError(t, err)
+
+	embedded, err := base64.StdEncoding.DecodeString(moduleArtifact(t, record).GetFields()["data"].GetStringValue())
+	require.NoError(t, err)
+
+	want, err := json.Marshal(doc.AsMap())
+	require.NoError(t, err)
+	assert.Equal(t, string(want), string(embedded))
+}
+
 func TestConvertAICatalogToOASF_RequiresHost(t *testing.T) {
 	t.Parallel()
 
 	doc := catalogDocument(t, `{"specVersion": "1.0", "entries": []}`)
 
-	_, err := NewTransformer(false, nil, "1.0.0").convertAICatalogToOASF(doc, "")
+	_, err := NewTransformer(false, nil, "1.0.0").convertAICatalogToOASF(doc, nil, "")
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "no host")
 }
@@ -160,7 +180,7 @@ func TestConvertAICatalogToOASF_UsesFileNameWhenHostIsMissing(t *testing.T) {
 
 	doc := catalogDocument(t, `{"specVersion": "1.0", "entries": []}`)
 
-	record, err := NewTransformer(false, nil, "1.0.0").convertAICatalogToOASF(doc, "clairvoyance.fyi")
+	record, err := NewTransformer(false, nil, "1.0.0").convertAICatalogToOASF(doc, nil, "clairvoyance.fyi")
 	require.NoError(t, err)
 
 	decoded, err := record.Decode()

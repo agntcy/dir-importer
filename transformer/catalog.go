@@ -5,6 +5,7 @@ package transformer
 
 import (
 	"crypto/sha256"
+	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
@@ -32,8 +33,10 @@ const (
 var aiCatalogSince = semver.MustParse("1.2.0")
 
 // convertAICatalogToOASF builds one OASF record for one AI Catalog document.
-// The document is stored in the integration/ai_catalog module artifact.
-func (t *Transformer) convertAICatalogToOASF(doc *structpb.Struct, fallback string) (*corev1.Record, error) {
+// The integration/ai_catalog module artifact embeds raw, the document's bytes as
+// published, so its digest and size describe exactly the bytes a reader gets from the
+// publisher and from this record's export. Without raw, the document is encoded once.
+func (t *Transformer) convertAICatalogToOASF(doc *structpb.Struct, raw []byte, fallback string) (*corev1.Record, error) {
 	if doc == nil {
 		return nil, fmt.Errorf("AI Catalog source item missing document")
 	}
@@ -43,15 +46,15 @@ func (t *Transformer) convertAICatalogToOASF(doc *structpb.Struct, fallback stri
 		return nil, err
 	}
 
-	// Hash the encoding/json form, the same normalization Record CIDs use.
-	document := doc.AsMap()
-
-	canonical, err := json.Marshal(document)
-	if err != nil {
-		return nil, fmt.Errorf("encode AI Catalog: %w", err)
+	payload := raw
+	if len(payload) == 0 {
+		payload, err = json.Marshal(doc.AsMap())
+		if err != nil {
+			return nil, fmt.Errorf("encode AI Catalog: %w", err)
+		}
 	}
 
-	sum := sha256.Sum256(canonical)
+	sum := sha256.Sum256(payload)
 
 	moduleData := map[string]any{
 		"spec_version": structString(doc, "specVersion"),
@@ -74,8 +77,8 @@ func (t *Transformer) convertAICatalogToOASF(doc *structpb.Struct, fallback stri
 				"artifact": map[string]any{
 					"media_type": catalogv1.CatalogMediaType,
 					"digest":     "sha256:" + hex.EncodeToString(sum[:]),
-					"size":       len(canonical),
-					"json":       document,
+					"size":       len(payload),
+					"data":       base64.StdEncoding.EncodeToString(payload),
 				},
 			},
 		},

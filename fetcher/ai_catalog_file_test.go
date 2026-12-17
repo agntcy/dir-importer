@@ -51,6 +51,23 @@ func TestAICatalogFileFetcher_EmitsOneDocument(t *testing.T) {
 	entries := catalogEntries(t, items[0].Catalog)
 	require.Len(t, entries, 2)
 	assert.Equal(t, "https://example.invalid/card.json", entries[1].GetStructValue().GetFields()["url"].GetStringValue())
+	assert.Equal(t, body, string(items[0].CatalogRaw), "the document's bytes are passed on as read")
+}
+
+func TestAICatalogFileFetcher_DropsAByteOrderMarkFromRawBytes(t *testing.T) {
+	t.Parallel()
+
+	body := `{"specVersion": "1.0", "host": {"displayName": "Example"}, "entries": []}` + "\n"
+	path := filepath.Join(t.TempDir(), "catalog.json")
+	require.NoError(t, os.WriteFile(path, append([]byte("\xef\xbb\xbf"), body...), 0o600))
+
+	fetch, err := NewAICatalogFileFetcher(path)
+	require.NoError(t, err)
+
+	items, errs := collectCatalog(t, fetch)
+	require.Empty(t, errs)
+	require.Len(t, items, 1)
+	assert.Equal(t, body, string(items[0].CatalogRaw))
 }
 
 func TestAICatalogFileFetcher_NamesAHostlessCatalogAfterItsFile(t *testing.T) {

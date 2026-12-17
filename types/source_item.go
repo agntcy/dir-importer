@@ -38,6 +38,9 @@ type SourceItem struct {
 	Skill   *structpb.Struct
 	OASF    *structpb.Struct
 	Catalog *structpb.Struct
+	// CatalogRaw is the AI Catalog document's bytes as read, without a UTF-8 BOM.
+	// The record embeds them as its artifact, so the digest covers what the publisher serves.
+	CatalogRaw []byte
 	// FallbackName names an AI Catalog record when the document has no host.
 	// A file import sets it to the file name without its extension.
 	FallbackName string
