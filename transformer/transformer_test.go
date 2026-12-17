@@ -230,9 +230,13 @@ func TestTransformRecord_AgentSkill_Bundle(t *testing.T) {
 			t.Fatalf("media_type = %q", artifact.GetFields()["media_type"].GetStringValue())
 		}
 
-		artifacts := mod.GetFields()["data"].GetStructValue().GetFields()["artifacts"].GetListValue().GetValues()
-		if len(artifacts) != 1 {
-			t.Fatalf("expected 1 indexed artifact, got %d", len(artifacts))
+		// From OASF 1.2.0 the bundle is only the module artifact: data no longer lists its files.
+		if _, listed := mod.GetFields()["data"].GetStructValue().GetFields()["artifacts"]; listed {
+			t.Fatal("module data lists the bundle's files; the bundle should only be the artifact")
+		}
+
+		if artifact.GetFields()["data"].GetStringValue() == "" || artifact.GetFields()["digest"].GetStringValue() == "" {
+			t.Fatalf("artifact = %v, want the bundle embedded with its digest", artifact.AsMap())
 		}
 	}
 
