@@ -7,7 +7,7 @@ require (
 	github.com/Agent-Card/ai-catalog-go v0.9.0
 	github.com/agntcy/dir/api v1.9.2
 	github.com/agntcy/dir/client v1.9.2
-	github.com/agntcy/oasf-sdk/pkg v1.3.1-0.20260910081500-f0c6172a010a
+	github.com/agntcy/oasf-sdk/pkg v1.4.0
 	github.com/mark3labs/mcp-go v1.8.0
 	github.com/miekg/dns v1.1.74
 	github.com/modelcontextprotocol/registry v1.8.26

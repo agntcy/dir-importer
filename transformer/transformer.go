@@ -18,7 +18,7 @@ import (
 )
 
 // DefaultSchemaVersion is the OASF schema version used when Config.SchemaVersion is empty.
-const DefaultSchemaVersion = "1.1.0"
+const DefaultSchemaVersion = "1.2.0"
 
 // unknownNameVersion is used in error messages when SourceItem.NameVersion
 // cannot derive a "name@version" for a source that failed conversion.
