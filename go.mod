@@ -5,6 +5,7 @@ go 1.27.4
 require (
 	buf.build/gen/go/agntcy/oasf/protocolbuffers/go v1.36.12-20261211141809-7c1dded1dcd7.2
 	github.com/Agent-Card/ai-catalog-go v0.9.0
+	github.com/Masterminds/semver/v3 v3.5.0
 	github.com/agntcy/dir/api v1.9.2
 	github.com/agntcy/dir/client v1.9.2
 	github.com/agntcy/oasf-sdk/pkg v1.4.0
@@ -21,7 +22,6 @@ require (
 require (
 	buf.build/gen/go/agntcy/oasf-sdk/protocolbuffers/go v1.36.12-20261104144821-f8039ffa88d8.2 // indirect
 	buf.build/gen/go/bufbuild/protovalidate/protocolbuffers/go v1.36.12-20260825204119-511051f7f437.2 // indirect
-	github.com/Masterminds/semver/v3 v3.5.0 // indirect
 	github.com/cyberphone/json-canonicalization v0.0.0-20261011152517-32a48195b9b2 // indirect
 	github.com/google/jsonschema-go v0.4.2 // indirect
 	github.com/google/uuid v1.6.0 // indirect
