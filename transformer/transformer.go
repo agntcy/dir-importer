@@ -150,7 +150,7 @@ func (t *Transformer) TransformRecord(item types.SourceItem) (*corev1.Record, er
 		return record, nil
 
 	case types.SourceKindMCP:
-		record, err := t.convertMCPToOASF(item.MCP)
+		record, err := t.convertMCPToOASF(item.MCP, item.MCPRaw)
 		if err != nil {
 			return nil, fmt.Errorf("failed to convert server %s:%s to OASF: %w",
 				item.MCP.Server.Name, item.MCP.Server.Version, err)
@@ -262,13 +262,18 @@ func (t *Transformer) convertA2AToOASF(card *structpb.Struct) (*corev1.Record, e
 }
 
 // convertMCPToOASF converts an MCP server response to OASF format.
-func (t *Transformer) convertMCPToOASF(response mcpapiv0.ServerResponse) (*corev1.Record, error) {
+func (t *Transformer) convertMCPToOASF(response mcpapiv0.ServerResponse, rawServer json.RawMessage) (*corev1.Record, error) {
 	server := response.Server
 
-	// Convert the MCP ServerJSON to a structpb.Struct
-	serverBytes, err := json.Marshal(server)
-	if err != nil {
-		return nil, fmt.Errorf("failed to marshal server to JSON: %w", err)
+	// Prefer the raw server JSON so nothing is added or dropped; fall back to the typed value.
+	serverBytes := []byte(rawServer)
+	if len(serverBytes) == 0 {
+		var err error
+
+		serverBytes, err = json.Marshal(server)
+		if err != nil {
+			return nil, fmt.Errorf("failed to marshal server to JSON: %w", err)
+		}
 	}
 
 	var serverMap map[string]any

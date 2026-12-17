@@ -9,6 +9,7 @@ import (
 	"compress/gzip"
 	"context"
 	"encoding/base64"
+	"encoding/json"
 	"strings"
 	"testing"
 
@@ -639,4 +640,39 @@ func buildTestSkillBundleArchive(t *testing.T, files map[string]string) []byte {
 	}
 
 	return buf.Bytes()
+}
+
+// A raw server JSON must reach the artifact as given: no zero-value fields
+// (such as an empty transport) are added and unknown fields survive.
+func TestTransformRecord_MCP_RawServerKeptInArtifact(t *testing.T) {
+	t.Parallel()
+
+	raw := `{"name":"io.example/x","version":"1.0.0","description":"d","x-custom":{"a":1},` +
+		`"packages":[{"identifier":"@x/y","registryType":"npm","version":"1.0.0"}]}`
+
+	var resp mcpapiv0.ServerResponse
+	if err := json.Unmarshal([]byte(raw), &resp.Server); err != nil {
+		t.Fatalf("decode: %v", err)
+	}
+
+	rec, err := NewTransformer(false, nil, "").TransformRecord(types.MCPSourceItemRaw(resp, json.RawMessage(raw)))
+	if err != nil {
+		t.Fatalf("TransformRecord: %v", err)
+	}
+
+	artifact := rec.GetData().GetFields()["modules"].GetListValue().GetValues()[0].
+		GetStructValue().GetFields()["artifact"].GetStructValue().GetFields()["data"].GetStringValue()
+
+	decoded, err := base64.StdEncoding.DecodeString(artifact)
+	if err != nil {
+		t.Fatalf("artifact base64: %v", err)
+	}
+
+	if strings.Contains(string(decoded), "transport") {
+		t.Errorf("artifact gained a transport key: %s", decoded)
+	}
+
+	if !strings.Contains(string(decoded), `"x-custom":{"a":1}`) {
+		t.Errorf("unknown field lost: %s", decoded)
+	}
 }
