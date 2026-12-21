@@ -3,7 +3,7 @@ module github.com/agntcy/dir-importer
 go 1.27.4
 
 require (
-	buf.build/gen/go/agntcy/oasf/protocolbuffers/go v1.36.12-20261211141809-7c1dded1dcd7.2
+	buf.build/gen/go/agntcy/oasf/protocolbuffers/go v1.36.12-20261217094510-2e20c2bc22c0.2
 	github.com/Agent-Card/ai-catalog-go v0.9.0
 	github.com/Masterminds/semver/v3 v3.5.0
 	github.com/agntcy/dir/api v1.9.2
@@ -11,7 +11,7 @@ require (
 	github.com/agntcy/oasf-sdk/pkg v1.4.0
 	github.com/mark3labs/mcp-go v1.8.0
 	github.com/miekg/dns v1.1.74
-	github.com/modelcontextprotocol/registry v1.8.26
+	github.com/modelcontextprotocol/registry v1.8.36
 	github.com/sashabaranov/go-openai v1.44.0
 	github.com/stretchr/testify v1.12.1
 	golang.org/x/time v0.16.0
