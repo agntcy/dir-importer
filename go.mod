@@ -9,7 +9,7 @@ require (
 	github.com/agntcy/dir/api v1.9.2
 	github.com/agntcy/dir/client v1.9.2
 	github.com/agntcy/oasf-sdk/pkg v1.4.0
-	github.com/mark3labs/mcp-go v1.8.0
+	github.com/mark3labs/mcp-go v1.10.0
 	github.com/miekg/dns v1.1.74
 	github.com/modelcontextprotocol/registry v1.8.26
 	github.com/sashabaranov/go-openai v1.44.0
